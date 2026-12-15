@@ -32,6 +32,9 @@ const EnvSchema = z.object({
   // loadix.fun : son API publique (liste des versions) et son site (pages des titres).
   LOADIX_API_URL: z.url().default('https://api.loadix.fun'),
   LOADIX_SITE_URL: z.url().default('https://loadix.fun'),
+  // c411 : clé d'API Torznab du compte (source désactivée sans clé) et adresse de l'API.
+  C411_API_KEY: optionalString,
+  C411_API_URL: z.url().default('https://c411.org/api/torznab'),
   FFMPEG_PATH: z.string().default('ffmpeg'),
   FFPROBE_PATH: z.string().default('ffprobe'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
@@ -67,6 +70,10 @@ export interface AppConfig {
   loadix: {
     apiBaseUrl: string;
     siteUrl: string;
+  };
+  c411: {
+    envApiKey: string | null;
+    apiUrl: string;
   };
   ffmpegPath: string;
   ffprobePath: string;
@@ -152,6 +159,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     loadix: {
       apiBaseUrl: e.LOADIX_API_URL.replace(/\/+$/, ''),
       siteUrl: e.LOADIX_SITE_URL.replace(/\/+$/, ''),
+    },
+    c411: {
+      envApiKey: e.C411_API_KEY ?? null,
+      apiUrl: e.C411_API_URL.replace(/\/+$/, ''),
     },
     ffmpegPath: e.FFMPEG_PATH,
     ffprobePath: e.FFPROBE_PATH,

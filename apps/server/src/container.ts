@@ -30,6 +30,7 @@ import { PlaybackSessions } from './modules/playback/sessions';
 import { SubtitleSyncService } from './modules/playback/subtitle-sync.service';
 import { SettingsService } from './modules/settings/settings.service';
 import { SourceClient } from './modules/source/source-client';
+import { C411Client } from './modules/source/c411/c411.client';
 import { LoadixClient } from './modules/source/loadix/loadix.client';
 import { OneFichierFiles } from './modules/source/onefichier/onefichier-files';
 import { OneFichierClient } from './modules/source/onefichier/onefichier.client';
@@ -49,6 +50,7 @@ export interface Container {
   oneFichier: OneFichierClient;
   oneFichierFiles: OneFichierFiles;
   loadix: LoadixClient;
+  c411: C411Client;
   archives: ArchiveEntries;
   linkImports: LinkImports;
   relay: SourceRelay;
@@ -84,6 +86,10 @@ export function createContainer(config: AppConfig, logger: Logger): Container {
   });
   const oneFichierFiles = new OneFichierFiles(db, oneFichier, logger.child({ module: '1fichier' }));
   const loadix = new LoadixClient(config.loadix);
+  const c411 = new C411Client({
+    apiUrl: config.c411.apiUrl,
+    apiKey: () => settings.getC411ApiKey(),
+  });
   const archives = new ArchiveEntries(db, logger.child({ module: 'archives' }));
   const source = new SourceClient(addons, logger.child({ module: 'source' }), {
     oneFichier: oneFichierFiles,
@@ -191,6 +197,7 @@ export function createContainer(config: AppConfig, logger: Logger): Container {
     oneFichier,
     oneFichierFiles,
     loadix,
+    c411,
     archives,
     linkImports,
     relay,

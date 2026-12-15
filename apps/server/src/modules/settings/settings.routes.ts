@@ -72,12 +72,13 @@ const SettingsUpdateSchema = z
     openSubtitlesApiKey: z.string().max(500),
     openSubtitlesPassword: z.string().max(500),
     oneFichierApiKey: z.string().max(500),
+    c411ApiKey: z.string().max(500),
   })
   .partial()
   .strict();
 
 export function registerSettingsRoutes(server: FastifyInstance, container: Container): void {
-  const { settings, config, addons, subtitleAddons, oneFichier, logger } = container;
+  const { settings, config, addons, subtitleAddons, oneFichier, c411, logger } = container;
   const app = server.withTypeProvider<ZodTypeProvider>();
 
   app.get('/settings', async () => settings.toResponse());
@@ -244,6 +245,21 @@ export function registerSettingsRoutes(server: FastifyInstance, container: Conta
           ? `, jusqu’au ${account.subscriptionEnd.slice(0, 10)}`
           : '';
         return { ok: true, message: `Compte ${account.offer}${until}.` };
+      } catch (error) {
+        return { ok: false, message: errorMessage(error) };
+      }
+    },
+  );
+  // Test de la clé c411 (saisie, ou enregistrée) : une recherche Torznab d'un seul résultat.
+  app.post(
+    '/settings/test-c411',
+    { schema: { body: z.object({ apiKey: z.string().max(500).optional() }).optional() } },
+    async (request): Promise<ApiKeyTestResult> => {
+      const key = request.body?.apiKey?.trim() || settings.getC411ApiKey();
+      if (!key) return { ok: false, message: 'Aucune clé fournie.' };
+      try {
+        await c411.test(key);
+        return { ok: true, message: 'Clé valide : c411 répond.' };
       } catch (error) {
         return { ok: false, message: errorMessage(error) };
       }

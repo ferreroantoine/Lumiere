@@ -66,6 +66,8 @@ export interface SettingsResponse {
   openSubtitlesPasswordConfigured: boolean;
   oneFichierApiKeyConfigured: boolean;
   oneFichierApiKeyFromEnv: boolean;
+  c411ApiKeyConfigured: boolean;
+  c411ApiKeyFromEnv: boolean;
 }
 
 export type SettingsUpdate = Partial<AppSettings> & {
@@ -77,6 +79,8 @@ export type SettingsUpdate = Partial<AppSettings> & {
   openSubtitlesPassword?: string;
   /** Nouvelle clé d'API 1fichier (chaîne vide pour la supprimer). */
   oneFichierApiKey?: string;
+  /** Nouvelle clé d'API Torznab de c411 (chaîne vide pour la supprimer). */
+  c411ApiKey?: string;
 };
 
 /** Test d'une clé d'API (TMDB, 1fichier…). */

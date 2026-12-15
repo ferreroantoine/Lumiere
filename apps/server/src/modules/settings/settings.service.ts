@@ -11,6 +11,7 @@ const TMDB_KEY = 'tmdbApiKey';
 const OPENSUBTITLES_KEY = 'openSubtitlesApiKey';
 const OPENSUBTITLES_PASSWORD = 'openSubtitlesPassword';
 const ONEFICHIER_KEY = 'oneFichierApiKey';
+const C411_KEY = 'c411ApiKey';
 
 export function defaultSettings(config: AppConfig): AppSettings {
   return {
@@ -81,6 +82,7 @@ export class SettingsService {
   private storedOpenSubtitlesKey: string | null;
   private storedOpenSubtitlesPassword: string | null;
   private storedOneFichierKey: string | null;
+  private storedC411Key: string | null;
   private readonly listeners = new Set<SettingsListener>();
 
   constructor(
@@ -100,6 +102,7 @@ export class SettingsService {
     this.storedOpenSubtitlesKey = secret(OPENSUBTITLES_KEY);
     this.storedOpenSubtitlesPassword = secret(OPENSUBTITLES_PASSWORD);
     this.storedOneFichierKey = secret(ONEFICHIER_KEY);
+    this.storedC411Key = secret(C411_KEY);
   }
 
   get(): AppSettings {
@@ -122,6 +125,12 @@ export class SettingsService {
     return key && key.trim() ? key.trim() : null;
   }
 
+  /** Clé d'API Torznab du compte c411 : sans elle, la source c411 est désactivée. */
+  getC411ApiKey(): string | null {
+    const key = this.storedC411Key ?? this.config.c411.envApiKey;
+    return key && key.trim() ? key.trim() : null;
+  }
+
   /** Compte OpenSubtitles.com complet (identifiant et mot de passe), sinon null. */
   getOpenSubtitlesCredentials(): { username: string; password: string } | null {
     const username = this.current.openSubtitlesUsername.trim();
@@ -141,6 +150,8 @@ export class SettingsService {
       oneFichierApiKeyConfigured: this.getOneFichierApiKey() !== null,
       oneFichierApiKeyFromEnv:
         this.storedOneFichierKey === null && this.config.oneFichier.envApiKey !== null,
+      c411ApiKeyConfigured: this.getC411ApiKey() !== null,
+      c411ApiKeyFromEnv: this.storedC411Key === null && this.config.c411.envApiKey !== null,
     };
   }
 
@@ -196,6 +207,7 @@ export class SettingsService {
     const openSubtitlesKeyChanged = patch.openSubtitlesApiKey !== undefined;
     const openSubtitlesPasswordChanged = patch.openSubtitlesPassword !== undefined;
     const oneFichierKeyChanged = patch.oneFichierApiKey !== undefined;
+    const c411KeyChanged = patch.c411ApiKey !== undefined;
     const writeSecret = (name: string, raw: string | undefined, trim = true) => {
       const value = (trim ? raw?.trim() : raw) ?? '';
       if (value) write.run(name, JSON.stringify(value), now);
@@ -210,6 +222,7 @@ export class SettingsService {
       if (openSubtitlesPasswordChanged)
         writeSecret(OPENSUBTITLES_PASSWORD, patch.openSubtitlesPassword, false);
       if (oneFichierKeyChanged) writeSecret(ONEFICHIER_KEY, patch.oneFichierApiKey);
+      if (c411KeyChanged) writeSecret(C411_KEY, patch.c411ApiKey);
     });
 
     if (tmdbChanged) this.storedTmdbKey = patch.tmdbApiKey?.trim() || null;
@@ -218,6 +231,7 @@ export class SettingsService {
     if (openSubtitlesPasswordChanged)
       this.storedOpenSubtitlesPassword = patch.openSubtitlesPassword || null;
     if (oneFichierKeyChanged) this.storedOneFichierKey = patch.oneFichierApiKey?.trim() || null;
+    if (c411KeyChanged) this.storedC411Key = patch.c411ApiKey?.trim() || null;
     this.current = next;
     for (const listener of this.listeners) listener(next, previous);
     return next;
