@@ -20,10 +20,12 @@ import { playerUrl } from '../../lib/routes';
 import { customSourceUrl, isLoadixSource } from '../onefichier/links';
 import { openSourceSearch } from '../onefichier/open-dialog';
 import { rememberPendingTitle } from '../onefichier/pending-title';
+import { C411Panel } from './C411Panel';
 import { DownloadState, PlayButton } from './FileActions';
 import { EpisodeVersions } from './EpisodeVersions';
 
 const STREMIO = 'stremio';
+const C411 = 'c411';
 const STORAGE_KEY = 'lumiere.source';
 
 function readSourceChoice(): string | null {
@@ -48,11 +50,13 @@ function saveSourceChoice(value: string): void {
  * saison par saison (`season`).
  */
 export function DownloadCard({ title, season }: { title: TitleDetails; season?: SeasonEntry }) {
-  const settings = useSettings().data?.settings;
+  const settingsResponse = useSettings().data;
+  const settings = settingsResponse?.settings;
   const sites = settings?.customSources ?? [];
   const stremio = (settings?.stremioAddonUrls.length ?? 0) > 0;
   const choices = [
     ...(stremio ? [{ value: STREMIO, label: 'Extensions Stremio' }] : []),
+    ...(settingsResponse?.c411ApiKeyConfigured ? [{ value: C411, label: 'C411' }] : []),
     ...sites.map((site) => ({ value: site.id, label: site.name })),
   ];
   const [choice, setChoice] = useState(readSourceChoice);
@@ -99,6 +103,8 @@ export function DownloadCard({ title, season }: { title: TitleDetails; season?: 
           </Link>
           .
         </p>
+      ) : selected === C411 ? (
+        <C411Panel title={title} season={season} />
       ) : site && isLoadixSource(site) ? (
         <LoadixPanel title={title} season={season} site={site} />
       ) : site ? (

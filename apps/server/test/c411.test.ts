@@ -290,7 +290,6 @@ describe('client c411 (faux Torznab)', () => {
   ];
   let server: http.Server;
   let apiUrl: string;
-  let key: string | null = FAKE_KEY;
   const requests: string[] = [];
 
   function clientFor(apiKey: () => string | null, url = apiUrl) {
@@ -329,14 +328,14 @@ describe('client c411 (faux Torznab)', () => {
 
   it('film : recherche par identifiant TMDB, meilleure résolution d’abord', async () => {
     requests.length = 0;
-    const releases = await clientFor(() => key).releases(DUNE, null);
+    const releases = await clientFor(() => FAKE_KEY).releases(DUNE, null);
     expect(releases.map((entry) => entry.id)).toEqual([hashOf(1), hashOf(2)]);
     expect(requests).toEqual(['limit=100&t=movie&tmdbid=438631']);
   });
 
   it('série : demande la saison, garde sa saison et les intégrales', async () => {
     requests.length = 0;
-    const releases = await clientFor(() => key).releases(
+    const releases = await clientFor(() => FAKE_KEY).releases(
       {
         kind: 'series',
         tmdbId: 1396,
@@ -352,7 +351,7 @@ describe('client c411 (faux Torznab)', () => {
 
   it('sans résultat par identifiant : repli sur le titre, résultats triés sur le nom', async () => {
     requests.length = 0;
-    const releases = await clientFor(() => key).releases(
+    const releases = await clientFor(() => FAKE_KEY).releases(
       { kind: 'series', tmdbId: 2316, title: 'Le Bureau', originalTitle: 'The Office', year: 2005 },
       2,
     );

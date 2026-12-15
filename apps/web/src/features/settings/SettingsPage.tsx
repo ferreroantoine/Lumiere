@@ -11,6 +11,7 @@ import {
   Globe,
   KeyRound,
   Languages,
+  Magnet,
   Play,
   PlayCircle,
   Plus,
@@ -31,6 +32,7 @@ import {
   useSettings,
   useSystemInfo,
   useTestAddon,
+  useTestC411,
   useTestOneFichier,
   useTestSubtitles,
   useTestTmdb,
@@ -90,7 +92,7 @@ const TAB_FIELDS: Record<SettingsTab, Array<keyof SettingsUpdate>> = {
     'maxDownloadSpeedKbps',
     'preferredQuality',
   ],
-  sources: ['stremioAddonUrls', 'customSources', 'oneFichierApiKey'],
+  sources: ['stremioAddonUrls', 'customSources', 'oneFichierApiKey', 'c411ApiKey'],
   services: [
     'subtitleAddonUrls',
     'tmdbApiKey',
@@ -132,6 +134,7 @@ function SettingsForm({ response }: { response: SettingsResponse }) {
   const [openSubtitlesKey, setOpenSubtitlesKey] = useState('');
   const [openSubtitlesPassword, setOpenSubtitlesPassword] = useState('');
   const [oneFichierKey, setOneFichierKey] = useState('');
+  const [c411Key, setC411Key] = useState('');
 
   const changes = useMemo(() => {
     const patch: SettingsUpdate = {};
@@ -144,8 +147,17 @@ function SettingsForm({ response }: { response: SettingsResponse }) {
     if (openSubtitlesKey.trim()) patch.openSubtitlesApiKey = openSubtitlesKey.trim();
     if (openSubtitlesPassword) patch.openSubtitlesPassword = openSubtitlesPassword;
     if (oneFichierKey.trim()) patch.oneFichierApiKey = oneFichierKey.trim();
+    if (c411Key.trim()) patch.c411ApiKey = c411Key.trim();
     return patch;
-  }, [draft, response.settings, tmdbKey, openSubtitlesKey, openSubtitlesPassword, oneFichierKey]);
+  }, [
+    draft,
+    response.settings,
+    tmdbKey,
+    openSubtitlesKey,
+    openSubtitlesPassword,
+    oneFichierKey,
+    c411Key,
+  ]);
   const dirty = Object.keys(changes).length > 0;
   const pending = (value: SettingsTab) => TAB_FIELDS[value].filter((key) => key in changes).length;
 
@@ -158,6 +170,7 @@ function SettingsForm({ response }: { response: SettingsResponse }) {
     setOpenSubtitlesKey('');
     setOpenSubtitlesPassword('');
     setOneFichierKey('');
+    setC411Key('');
   };
 
   return (
@@ -359,6 +372,15 @@ function SettingsForm({ response }: { response: SettingsResponse }) {
               onApiKeyChange={setOneFichierKey}
             />
             <BookmarkletGroup />
+          </Section>
+
+          <Section
+            tone="violet"
+            icon={<Magnet />}
+            title="Torrents (c411)"
+            description="Releases du tracker c411 listées sur la fiche des titres, avec la clé d’API Torznab de votre compte. Sans clé, la source reste désactivée."
+          >
+            <C411Group response={response} apiKey={c411Key} onApiKeyChange={setC411Key} />
           </Section>
         </div>
       )}
@@ -1467,6 +1489,68 @@ function OneFichierGroup({
           variant="glass"
           loading={test.isPending}
           disabled={!response.oneFichierApiKeyConfigured && !apiKey.trim()}
+          onClick={() => test.mutate(apiKey.trim() || undefined)}
+        >
+          Tester la clé
+        </Button>
+        {test.data && (
+          <span
+            className={cn(
+              'flex items-center gap-1.5 text-sm',
+              test.data.ok ? 'text-emerald-300' : 'text-red-300',
+            )}
+          >
+            {test.data.ok ? <CheckCircle2 className="size-4" /> : <XCircle className="size-4" />}
+            {test.data.message}
+          </span>
+        )}
+        {test.isError && <span className="text-sm text-red-300">{errorMessage(test.error)}</span>}
+      </div>
+    </Group>
+  );
+}
+
+function C411Group({
+  response,
+  apiKey,
+  onApiKeyChange,
+}: {
+  response: SettingsResponse;
+  apiKey: string;
+  onApiKeyChange: (value: string) => void;
+}) {
+  const test = useTestC411();
+  return (
+    <Group
+      id="c411"
+      title="Clé d’API c411"
+      action={<ServiceLink href="https://c411.org/">Ouvrir c411</ServiceLink>}
+      badge={
+        response.c411ApiKeyConfigured ? (
+          <Badge tone="success" icon={<CheckCircle2 className="size-3" />}>
+            Clé configurée{response.c411ApiKeyFromEnv ? ' (variable d’environnement)' : ''}
+          </Badge>
+        ) : (
+          <Badge>Source désactivée</Badge>
+        )
+      }
+      description="Il faut un compte c411. La clé d’API Torznab se trouve dans votre profil sur c411.org ; elle reste sur le serveur et n’est jamais renvoyée à l’interface."
+    >
+      <Field label={response.c411ApiKeyConfigured ? 'Remplacer la clé' : 'Clé d’API'}>
+        <Input
+          type="password"
+          value={apiKey}
+          onChange={(event) => onApiKeyChange(event.target.value)}
+          placeholder="••••••••••••"
+          autoComplete="off"
+        />
+      </Field>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          size="sm"
+          variant="glass"
+          loading={test.isPending}
+          disabled={!response.c411ApiKeyConfigured && !apiKey.trim()}
           onClick={() => test.mutate(apiKey.trim() || undefined)}
         >
           Tester la clé

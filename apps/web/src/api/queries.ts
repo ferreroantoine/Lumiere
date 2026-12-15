@@ -20,6 +20,7 @@ import type {
   HomeFeed,
   LibraryItem,
   LibraryScanResult,
+  C411Releases,
   LoadixReleases,
   MediaRef,
   OneFichierFileInfo,
@@ -124,6 +125,17 @@ export function useLoadixReleases(titleId: number, season: number | null) {
     queryKey: ['title', titleId, 'loadix', season] as const,
     queryFn: () =>
       api<LoadixReleases>(`/titles/${titleId}/loadix`, { query: { season: season ?? undefined } }),
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+}
+
+/** Releases d'un titre sur c411 (d'une saison pour une série), via l'API Torznab du serveur. */
+export function useC411Releases(titleId: number, season: number | null) {
+  return useQuery({
+    queryKey: ['title', titleId, 'c411', season] as const,
+    queryFn: () =>
+      api<C411Releases>(`/titles/${titleId}/c411`, { query: { season: season ?? undefined } }),
     staleTime: 10 * 60_000,
     retry: false,
   });
@@ -433,6 +445,16 @@ export function useTestOneFichier() {
   return useMutation({
     mutationFn: (apiKey?: string) =>
       api<ApiKeyTestResult>('/settings/test-onefichier', {
+        method: 'POST',
+        body: apiKey ? { apiKey } : {},
+      }),
+  });
+}
+
+export function useTestC411() {
+  return useMutation({
+    mutationFn: (apiKey?: string) =>
+      api<ApiKeyTestResult>('/settings/test-c411', {
         method: 'POST',
         body: apiKey ? { apiKey } : {},
       }),
