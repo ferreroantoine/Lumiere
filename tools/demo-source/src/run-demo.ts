@@ -64,6 +64,9 @@ createDemoServer({
         // Faux 1fichier (compte premium, clé « demo ») pour les sources personnalisées.
         ONEFICHIER_API_KEY: process.env.ONEFICHIER_API_KEY ?? 'demo',
         ONEFICHIER_API_URL: `http://127.0.0.1:${port}/1fichier/api/v1`,
+        // Faux Torznab de c411 (clé « demo ») : l'onglet C411 des fiches liste des releases fictives.
+        C411_API_KEY: process.env.C411_API_KEY ?? 'demo',
+        C411_API_URL: `http://127.0.0.1:${port}/c411/api/torznab`,
       },
     },
   );

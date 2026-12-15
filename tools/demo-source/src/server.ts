@@ -18,6 +18,7 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { FakeOneFichier } from './fake-onefichier';
+import { FakeTorznab } from './fake-torznab';
 import { FakeStremio, fakeStremioOptions } from './fake-stremio';
 import { FakeSubtitles } from './fake-subtitles';
 import { handleFakeTmdb } from './fake-tmdb';
@@ -59,6 +60,7 @@ export function createDemoServer(options: DemoServerOptions): http.Server {
   const addons = fakeStremioOptions(root).map((addon) => new FakeStremio(addon));
   const subtitles = new FakeSubtitles();
   const oneFichier = new FakeOneFichier(root);
+  const torznab = new FakeTorznab();
   /** Connexions en cours par fichier servi. */
   const active = new Map<string, number>();
   return http.createServer((request, response) => {
@@ -66,6 +68,7 @@ export function createDemoServer(options: DemoServerOptions): http.Server {
       const url = new URL(request.url ?? '/', 'http://localhost');
       if (handleFakeTmdb(url, request.headers, response, path.join(root, '.tmdb'))) return;
       if (subtitles.handle(url, request, response)) return;
+      if (torznab.handle(url, response)) return;
       // Lien d'une extension : chemin du fichier à servir (aucune autre façon d'y accéder).
       let target: string | null = null;
       const direct = oneFichier.handle(url, request, response);

@@ -167,6 +167,20 @@ parallèle, reprise. Une **saison complète en archive .zip** est rangée épiso
 Les archives RAR ou 7z sont téléchargées telles quelles. Un lien se colle aussi depuis
 **Téléchargements → Lien 1fichier**, ou n'importe où dans Lumière.
 
+### 7. Torrents c411 (facultatif)
+
+Lumière peut lister les releases du tracker privé **c411** sur la fiche d'un titre. Il faut un
+compte c411 et sa **clé d'API Torznab** (votre profil sur c411.org) :
+**Paramètres → Sources → Torrents (c411)**, puis **Tester la clé**. Sans clé, la source reste
+désactivée (aucune requête n'est envoyée à c411).
+
+Une fois la clé enregistrée, **Télécharger** propose un onglet **C411** : releases du film (ou de
+la saison choisie, saison complète d'abord), avec qualité, langues, codecs, taille et seeders.
+Saison, épisode ou intégrale sont déduits du nom de la release. **Copier le magnet** et
+**Ouvrir sur c411** permettent de récupérer le torrent dans votre client ; le téléchargement par
+Lumière n'est pas encore disponible. La clé reste sur le serveur : les liens `.torrent` de c411
+l'embarquent, Lumière n'en garde que l'empreinte, la taille et la page du torrent.
+
 ### Avec Docker
 
 ```bash
@@ -190,7 +204,8 @@ sur <http://localhost:8484> avec une base dédiée (`data/demo`). `DEMO_MAX_CONN
 demo` limite les connexions simultanées à un même fichier, comme un hébergeur strict (pour
 éprouver les positionnements du lecteur). Un faux 1fichier (compte premium, clé `demo`) et un
 faux site de liens (avec des saisons complètes en .zip) servent les sites : ajoutez le site
-`http://127.0.0.1:8585/site-demo/?q={titre}`.
+`http://127.0.0.1:8585/site-demo/?q={titre}`. Un faux Torznab de c411 (clé `demo`) alimente
+l'onglet **C411** des fiches avec des releases fictives.
 
 ---
 
@@ -220,6 +235,8 @@ placées dans un fichier `.env` à la racine du dépôt (copiez [`.env.example`]
 | `SUBTITLE_ADDON_URLS`          | `https://opensubtitles-v3.strem.io/manifest.json` | Extensions Stremio de sous-titres, séparées par des virgules (vide : aucune).                                                                              |
 | `OPENSUBTITLES_API_KEY`        | —                                                 | Clé d'API OpenSubtitles.com (sous-titres faits pour le fichier exact).                                                                                     |
 | `ONEFICHIER_API_KEY`           | —                                                 | Clé d'API d'un compte 1fichier premium (liens des sources personnalisées).                                                                                 |
+| `C411_API_KEY`                 | —                                                 | Clé d'API Torznab d'un compte c411 : active l'onglet C411 des fiches (sans clé, source désactivée).                                                        |
+| `C411_API_URL`                 | `https://c411.org/api/torznab`                    | Adresse de l'API Torznab de c411.                                                                                                                          |
 | `FFMPEG_PATH` / `FFPROBE_PATH` | `ffmpeg` / `ffprobe`                              | Chemins des binaires s'ils ne sont pas dans le PATH.                                                                                                       |
 | `LOG_LEVEL`                    | `info`                                            | `debug` pour diagnostiquer.                                                                                                                                |
 
