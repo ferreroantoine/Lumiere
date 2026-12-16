@@ -6,6 +6,10 @@ services:
     restart: unless-stopped
     ports:
       - '8484:8484'
+      # Pairs BitTorrent du qBittorrent inclus (torrents c411) : à rediriger aussi sur la box pour
+      # mieux partager (ratio du tracker).
+      - '6881:6881'
+      - '6881:6881/udp'
     environment:
       TZ: Europe/Paris
       # Clé TMDB (indispensable : le catalogue en vient ; configurable aussi depuis l'interface) :
@@ -14,6 +18,9 @@ services:
       # STREMIO_ADDON_URLS: https://st.111477.xyz/manifest.json,https://autre.extension/manifest.json
       # Clé d'API 1fichier premium (liens des sources personnalisées ; aussi dans l'interface) :
       # ONEFICHIER_API_KEY: votre_cle_1fichier
+      # Clé d'API Torznab c411 (aussi dans l'interface) ; les torrents sont téléchargés par le
+      # qBittorrent inclus dans l'image, lancé par Lumière (rien à régler) :
+      # C411_API_KEY: votre_cle_c411
     volumes:
       # Base de données, caches (affiches, sous-titres) et paramètres.
       - ./data:/data

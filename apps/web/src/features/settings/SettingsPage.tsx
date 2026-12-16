@@ -33,6 +33,8 @@ import {
   useSystemInfo,
   useTestAddon,
   useTestC411,
+  useTestQbittorrent,
+  useTorrentStatus,
   useTestOneFichier,
   useTestSubtitles,
   useTestTmdb,
@@ -92,7 +94,16 @@ const TAB_FIELDS: Record<SettingsTab, Array<keyof SettingsUpdate>> = {
     'maxDownloadSpeedKbps',
     'preferredQuality',
   ],
-  sources: ['stremioAddonUrls', 'customSources', 'oneFichierApiKey', 'c411ApiKey'],
+  sources: [
+    'stremioAddonUrls',
+    'customSources',
+    'oneFichierApiKey',
+    'c411ApiKey',
+    'qbittorrentUrl',
+    'qbittorrentUsername',
+    'qbittorrentPassword',
+    'qbittorrentLibraryPath',
+  ],
   services: [
     'subtitleAddonUrls',
     'tmdbApiKey',
@@ -135,6 +146,7 @@ function SettingsForm({ response }: { response: SettingsResponse }) {
   const [openSubtitlesPassword, setOpenSubtitlesPassword] = useState('');
   const [oneFichierKey, setOneFichierKey] = useState('');
   const [c411Key, setC411Key] = useState('');
+  const [qbittorrentPassword, setQbittorrentPassword] = useState('');
 
   const changes = useMemo(() => {
     const patch: SettingsUpdate = {};
@@ -148,6 +160,7 @@ function SettingsForm({ response }: { response: SettingsResponse }) {
     if (openSubtitlesPassword) patch.openSubtitlesPassword = openSubtitlesPassword;
     if (oneFichierKey.trim()) patch.oneFichierApiKey = oneFichierKey.trim();
     if (c411Key.trim()) patch.c411ApiKey = c411Key.trim();
+    if (qbittorrentPassword) patch.qbittorrentPassword = qbittorrentPassword;
     return patch;
   }, [
     draft,
@@ -157,6 +170,7 @@ function SettingsForm({ response }: { response: SettingsResponse }) {
     openSubtitlesPassword,
     oneFichierKey,
     c411Key,
+    qbittorrentPassword,
   ]);
   const dirty = Object.keys(changes).length > 0;
   const pending = (value: SettingsTab) => TAB_FIELDS[value].filter((key) => key in changes).length;
@@ -169,6 +183,7 @@ function SettingsForm({ response }: { response: SettingsResponse }) {
     setOpenSubtitlesPassword('');
     setOneFichierKey('');
     setC411Key('');
+    setQbittorrentPassword('');
   };
   // Les clés saisies sont vidées une fois enregistrées : si la clé était déjà configurée, la
   // réponse du serveur ne change pas et le formulaire ne serait sinon jamais remis à zéro.
@@ -383,9 +398,16 @@ function SettingsForm({ response }: { response: SettingsResponse }) {
             tone="violet"
             icon={<Magnet />}
             title="Torrents (c411)"
-            description="Releases du tracker c411 listées sur la fiche des titres, avec la clé d’API Torznab de votre compte. Sans clé, la source reste désactivée."
+            description="Releases du tracker c411 sur la fiche des titres (onglet C411 de « Télécharger »), avec la clé d’API Torznab de votre compte. Lumière récupère lui-même le .torrent et le télécharge avec qBittorrent : on ne passe jamais par le site."
           >
             <C411Group response={response} apiKey={c411Key} onApiKeyChange={setC411Key} />
+            <QBittorrentGroup
+              response={response}
+              draft={draft}
+              onChange={set}
+              password={qbittorrentPassword}
+              onPasswordChange={setQbittorrentPassword}
+            />
           </Section>
         </div>
       )}
@@ -1568,6 +1590,146 @@ function C411Group({
             )}
           >
             {test.data.ok ? <CheckCircle2 className="size-4" /> : <XCircle className="size-4" />}
+            {test.data.message}
+          </span>
+        )}
+        {test.isError && <span className="text-sm text-red-300">{errorMessage(test.error)}</span>}
+      </div>
+    </Group>
+  );
+}
+
+/**
+ * Moteur des torrents : le qBittorrent inclus dans Lumière (image Docker), sans réglage ; ou un
+ * qBittorrent installé à part, piloté par son interface web.
+ */
+function QBittorrentGroup({
+  response,
+  draft,
+  onChange,
+  password,
+  onPasswordChange,
+}: {
+  response: SettingsResponse;
+  draft: AppSettings;
+  onChange: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void;
+  password: string;
+  onPasswordChange: (value: string) => void;
+}) {
+  const status = useTorrentStatus();
+  const test = useTestQbittorrent();
+  const external = draft.qbittorrentUrl.trim() !== '';
+  const saved = response.settings.qbittorrentUrl === draft.qbittorrentUrl;
+  const current = saved ? status.data : undefined;
+  const badge = !current ? null : current.available ? (
+    <Badge tone="success" icon={<CheckCircle2 className="size-3" />}>
+      {current.mode === 'managed' ? 'qBittorrent inclus' : 'qBittorrent externe'}
+      {current.version ? ` ${current.version}` : ''}
+    </Badge>
+  ) : (
+    <Badge tone="warning">Moteur indisponible</Badge>
+  );
+  return (
+    <Group
+      id="qbittorrent"
+      title="Moteur torrent (qBittorrent)"
+      attention={current?.available === false}
+      badge={badge}
+      description={
+        <>
+          Laissez l’adresse vide pour le qBittorrent inclus dans Lumière (image Docker) : rien à
+          installer ni à régler, il démarre au premier téléchargement. Sinon, indiquez l’interface
+          web d’un qBittorrent installé à part (Outils → Options → Interface web).
+          {current && !current.available && (
+            <span className="mt-1 block text-amber-200">{current.message}</span>
+          )}
+        </>
+      }
+    >
+      <Field
+        label="Adresse de qBittorrent"
+        description="Vide : celui de Lumière. Depuis le conteneur Docker, un qBittorrent du PC s’atteint par http://host.docker.internal:8080."
+      >
+        <Input
+          value={draft.qbittorrentUrl}
+          onChange={(event) => onChange('qbittorrentUrl', event.target.value)}
+          placeholder="Vide : qBittorrent inclus dans Lumière"
+          autoComplete="off"
+          spellCheck={false}
+        />
+      </Field>
+      {external && (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Identifiant">
+              <Input
+                value={draft.qbittorrentUsername}
+                onChange={(event) => onChange('qbittorrentUsername', event.target.value)}
+                placeholder="admin"
+                autoComplete="off"
+              />
+            </Field>
+            <Field
+              label={
+                response.qbittorrentPasswordConfigured
+                  ? 'Remplacer le mot de passe'
+                  : 'Mot de passe'
+              }
+            >
+              <Input
+                type="password"
+                value={password}
+                onChange={(event) => onPasswordChange(event.target.value)}
+                placeholder={response.qbittorrentPasswordConfigured ? '•••••••• (enregistré)' : ''}
+                autoComplete="new-password"
+              />
+            </Field>
+          </div>
+          <Field
+            label="Dossier de la bibliothèque vu par qBittorrent"
+            description={`À remplir seulement si qBittorrent ne voit pas la bibliothèque au même endroit que Lumière (Lumière dans Docker, qBittorrent sur le PC…). Lumière l’enregistre ici : ${draft.downloadDir}`}
+          >
+            <Input
+              value={draft.qbittorrentLibraryPath}
+              onChange={(event) => onChange('qbittorrentLibraryPath', event.target.value)}
+              placeholder="Exemple : C:\Users\vous\Lumiere\media"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </Field>
+        </>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          size="sm"
+          variant="glass"
+          loading={test.isPending}
+          onClick={() =>
+            test.mutate(
+              external
+                ? {
+                    url: draft.qbittorrentUrl,
+                    username: draft.qbittorrentUsername,
+                    password: password || undefined,
+                  }
+                : { url: '' },
+            )
+          }
+        >
+          {external ? 'Tester la connexion' : 'Démarrer et tester'}
+        </Button>
+        {test.data && (
+          <span
+            className={cn(
+              'flex items-center gap-1.5 text-sm',
+              test.data.available ? 'text-emerald-300' : 'text-red-300',
+            )}
+          >
+            {test.data.available ? (
+              <CheckCircle2 className="size-4" />
+            ) : (
+              <XCircle className="size-4" />
+            )}
             {test.data.message}
           </span>
         )}

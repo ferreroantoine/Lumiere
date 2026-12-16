@@ -180,14 +180,16 @@ export interface C411Release {
   /** Téléchargement qui ne compte pas dans le ratio. */
   freeleech: boolean;
   publishedAt: string | null;
-  /** Lien magnet reconstruit depuis l'empreinte (sans annonce : le tracker est privé). */
-  magnet: string;
-  /** Page du torrent sur c411. */
-  pageUrl: string;
 }
 
 export interface C411Releases {
   releases: C411Release[];
+}
+
+/** Téléchargement d'une release c411 par Lumière (le serveur récupère lui-même le .torrent). */
+export interface C411DownloadRequest {
+  /** Saison affichée (série) : sert à retrouver la release si la recherche est à refaire. */
+  season?: number | null;
 }
 
 export interface CatalogQuery {

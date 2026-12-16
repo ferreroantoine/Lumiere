@@ -21,14 +21,18 @@ export function hashOf(seed: number): string {
   return seed.toString(16).padStart(40, '0');
 }
 
-export function torznabItem(torrent: FakeTorrent): string {
+/** `downloadBase` : adresse Torznab qui sert les .torrent (`?t=get&id=`), le faux tracker par défaut. */
+export function torznabItem(
+  torrent: FakeTorrent,
+  downloadBase = 'https://tracker.test/api',
+): string {
   return `  <item>
     <title>${torrent.name}</title>
     <guid>${torrent.hash}</guid>
     <link>https://tracker.test/torrents/${torrent.hash}</link>
     <pubDate>${torrent.date ?? 'Fri, 11 Dec 2026 01:28:14 +0000'}</pubDate>
     <size>${torrent.size}</size>
-    <enclosure url="https://tracker.test/api?t=get&amp;id=${torrent.hash}&amp;apikey=${FAKE_KEY}" length="${torrent.size}" type="application/x-bittorrent" />
+    <enclosure url="${downloadBase}?t=get&amp;id=${torrent.hash}&amp;apikey=${FAKE_KEY}" length="${torrent.size}" type="application/x-bittorrent" />
     <torznab:attr name="category" value="2030" />
     <torznab:attr name="size" value="${torrent.size}" />
     <torznab:attr name="seeders" value="${torrent.seeders}" />
@@ -38,12 +42,12 @@ ${torrent.tmdbId === undefined ? '' : `    <torznab:attr name="tmdbid" value="${
   </item>`;
 }
 
-export function torznabFeed(torrents: FakeTorrent[]): string {
+export function torznabFeed(torrents: FakeTorrent[], downloadBase?: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:torznab="http://torznab.com/schemas/2015/feed">
   <channel>
     <title>Tracker test</title>
-${torrents.map(torznabItem).join('\n')}
+${torrents.map((torrent) => torznabItem(torrent, downloadBase)).join('\n')}
   </channel>
 </rss>`;
 }
@@ -61,6 +65,7 @@ export function handleTorznab(
   url: URL,
   response: http.ServerResponse,
   torrents: FakeTorrent[],
+  downloadBase?: string,
 ): void {
   if (url.searchParams.get('apikey') !== FAKE_KEY) {
     sendXml(
@@ -78,5 +83,5 @@ export function handleTorznab(
   if (kind === 'movie' || kind === 'tvsearch') found = torrents.filter((t) => t.tmdbId === tmdb);
   else if (kind === 'search')
     found = torrents.filter((t) => t.name.toLowerCase().replace(/\./g, ' ').includes(query));
-  sendXml(response, 200, torznabFeed(found.slice(0, limit)));
+  sendXml(response, 200, torznabFeed(found.slice(0, limit), downloadBase));
 }

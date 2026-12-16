@@ -181,8 +181,8 @@ describe('source c411', () => {
       seeders: 61,
       info: { resolution: '2160p' },
     });
-    expect(releases[0].magnet).toMatch(/^magnet:\?xt=urn:btih:0{39}2&dn=/);
-    expect(releases[0].pageUrl).toMatch(/\/torrents\/0{39}2$/);
+    expect(releases[0]).not.toHaveProperty('magnet');
+    expect(releases[0]).not.toHaveProperty('pageUrl');
     expect(response.body).not.toContain(FAKE_KEY);
     expect(response.body).not.toMatch(/apikey|\.torrent|api\?t=get/i);
   });

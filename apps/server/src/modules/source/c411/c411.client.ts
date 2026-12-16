@@ -1,7 +1,13 @@
 import type { C411Release, TitleKind } from '@lumiere/shared';
-import { ServiceUnavailableError, UpstreamError, errorMessage } from '../../../core/errors';
+import {
+  NotFoundError,
+  ServiceUnavailableError,
+  UpstreamError,
+  errorMessage,
+} from '../../../core/errors';
 import { normalizeText } from '../../../core/text';
 import { parseRelease, resolutionRank } from '../../../domain/release-parser';
+import { TorrentFileError, readTorrentFile, type TorrentMeta } from '../../torrents/torrent-file';
 import { USER_AGENT } from '../transport';
 
 /**
@@ -12,13 +18,19 @@ import { USER_AGENT } from '../transport';
  *   GET ?t=search&q=          recherche par texte (repli quand l'identifiant TMDB ne donne rien)
  *
  * Chaque requête porte la clé d'API du compte (`apikey`). Les résultats contiennent des liens
- * `.torrent` qui embarquent cette clé : ils ne sortent jamais d'ici. Lumière n'en garde que
- * l'empreinte, la taille, les seeders et le nom de la release ; la page du torrent et le lien
- * magnet sont reconstruits à partir de l'empreinte.
+ * `.torrent` qui embarquent cette clé : ils ne sortent jamais d'ici. L'interface ne reçoit que
+ * l'empreinte, la taille, les seeders et le nom de la release ; quand on télécharge une release,
+ * le serveur récupère lui-même son `.torrent` (on ne passe jamais par le site).
  */
 
 const TIMEOUT_MS = 20_000;
 const RESULTS = 100;
+/** Un `.torrent` dépasse rarement quelques centaines de Kio (saison de nombreux fichiers). */
+const MAX_TORRENT_BYTES = 20 * 1024 * 1024;
+/** Liens `.torrent` gardés en mémoire (les plus anciens partent d'abord). */
+const MAX_LINKS = 5000;
+/** Remplace la clé dans les liens gardés en mémoire (remise au moment du téléchargement). */
+const KEY_MARK = '\u0000cle\u0000';
 
 export interface C411ClientOptions {
   /** Adresse de l'API Torznab (`https://c411.org/api/torznab`). */
@@ -46,6 +58,8 @@ export interface TorznabItem {
   freeleech: boolean;
   publishedAt: string | null;
   tmdbId: number | null;
+  /** Lien du `.torrent` (porte la clé d'API : reste sur le serveur). */
+  downloadUrl: string | null;
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -115,9 +129,23 @@ export function parseTorznab(xml: string): TorznabItem[] {
       freeleech: Number(attrs.get('downloadvolumefactor') ?? 1) === 0,
       publishedAt: dateOf(tag(body, 'pubDate')),
       tmdbId: integer(attrs.get('tmdbid')),
+      downloadUrl: downloadUrlOf(body),
     });
   }
   return items;
+}
+
+/**
+ * Lien du `.torrent` d'un résultat : `<enclosure url="…">` (Torznab), sinon `<link>` quand il
+ * désigne un téléchargement plutôt que la page du torrent.
+ */
+function downloadUrlOf(xml: string): string | null {
+  const enclosure = /<enclosure\s([^>]*?)\/?>/i.exec(xml)?.[1] ?? '';
+  const url = /\burl="([^"]*)"/i.exec(enclosure)?.[1];
+  if (url) return decodeXml(url);
+  const link = tag(xml, 'link');
+  if (link && /(?:[?&]t=get\b|apikey=|\/download\b|\.torrent(?:$|\?))/i.test(link)) return link;
+  return null;
 }
 
 function dateOf(value: string | null): string | null {
@@ -178,13 +206,8 @@ export function parseScope(name: string, kind: TitleKind): ReleaseScope {
   return { scope: 'title', season: null, episodes: null, bonus };
 }
 
-/** Lien magnet d'une empreinte (sans annonce : le tracker est privé, les clients l'ajoutent). */
-export function magnetLink(hash: string, name: string): string {
-  return `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(name)}`;
-}
-
-/** Release présentée par Lumière. La page du torrent est reconstruite depuis l'empreinte. */
-export function toRelease(item: TorznabItem, kind: TitleKind, siteUrl: string): C411Release | null {
+/** Release présentée par Lumière (ni lien ni clé : seulement ce qu'il faut pour choisir). */
+export function toRelease(item: TorznabItem, kind: TitleKind): C411Release | null {
   if (!item.hash) return null;
   const { info } = parseRelease(item.title);
   return {
@@ -197,8 +220,6 @@ export function toRelease(item: TorznabItem, kind: TitleKind, siteUrl: string): 
     peers: item.peers,
     freeleech: item.freeleech,
     publishedAt: item.publishedAt,
-    magnet: magnetLink(item.hash, item.title),
-    pageUrl: `${siteUrl}/torrents/${item.hash}`,
   };
 }
 
@@ -249,6 +270,9 @@ export function releasesFor(releases: C411Release[], season: number | null): C41
 }
 
 export class C411Client {
+  /** Lien `.torrent` de chaque release vue (empreinte → lien, clé masquée). */
+  private readonly links = new Map<string, string>();
+
   constructor(private readonly options: C411ClientOptions) {}
 
   /** Clé d'API présente : la source est active. */
@@ -256,9 +280,92 @@ export class C411Client {
     return this.options.apiKey() !== null;
   }
 
-  /** Page d'accueil de c411 (origine de l'API). */
-  get siteUrl(): string {
-    return new URL(this.options.apiUrl).origin;
+  /**
+   * `.torrent` d'une release, récupéré par le serveur avec la clé du compte : lien gardé lors de
+   * la dernière recherche, sinon la recherche du titre est refaite. Le contenu est vérifié
+   * (c'est un torrent, et c'est bien celui de cette empreinte).
+   */
+  async torrentFile(
+    hash: string,
+    title: C411Title,
+    season: number | null,
+  ): Promise<{ data: Buffer; meta: TorrentMeta }> {
+    const id = hash.toLowerCase();
+    if (!this.links.has(id)) await this.releases(title, season);
+    const stored = this.links.get(id);
+    if (!stored) {
+      throw new NotFoundError('Cette release n’est plus proposée par c411 pour ce titre.');
+    }
+    const apiKey = this.requireKey();
+    const clean = (text: string) => text.split(apiKey).join('…');
+    let response: Response;
+    try {
+      response = await fetch(stored.split(KEY_MARK).join(encodeURIComponent(apiKey)), {
+        headers: { accept: 'application/x-bittorrent, */*', 'user-agent': USER_AGENT },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (error) {
+      throw new UpstreamError(`c411 injoignable : ${clean(errorMessage(error))}.`);
+    }
+    if (response.status === 401 || response.status === 403) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new UpstreamError(
+        'c411 a refusé le téléchargement du .torrent : vérifiez la clé dans Paramètres → Sources.',
+        401,
+      );
+    }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new UpstreamError(`c411 a répondu HTTP ${response.status} pour le .torrent.`);
+    }
+    const length = Number(response.headers.get('content-length'));
+    if (length > MAX_TORRENT_BYTES) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new UpstreamError('Le .torrent renvoyé par c411 est anormalement gros.');
+    }
+    const data = Buffer.from(await response.arrayBuffer());
+    if (data.length > MAX_TORRENT_BYTES) {
+      throw new UpstreamError('Le .torrent renvoyé par c411 est anormalement gros.');
+    }
+    let meta: TorrentMeta;
+    try {
+      meta = readTorrentFile(data);
+    } catch (error) {
+      const failure = torznabError(data.toString('utf8', 0, 2000));
+      if (failure) {
+        throw new UpstreamError(`c411 a répondu : ${clean(failure.description) || 'erreur'}.`);
+      }
+      throw new UpstreamError(
+        `c411 n’a pas renvoyé de .torrent valide (${error instanceof TorrentFileError ? error.message : errorMessage(error)}).`,
+      );
+    }
+    if (id.length === 40 && meta.infoHash !== id) {
+      throw new UpstreamError('c411 a renvoyé un autre torrent que la release choisie.');
+    }
+    return { data, meta };
+  }
+
+  private remember(items: TorznabItem[], apiKey: string): void {
+    for (const item of items) {
+      if (!item.hash || !item.downloadUrl) continue;
+      this.links.delete(item.hash);
+      this.links.set(item.hash, item.downloadUrl.split(apiKey).join(KEY_MARK));
+    }
+    for (const key of this.links.keys()) {
+      if (this.links.size <= MAX_LINKS) break;
+      this.links.delete(key);
+    }
+  }
+
+  private requireKey(): string {
+    const apiKey = this.options.apiKey();
+    if (!apiKey) {
+      throw new ServiceUnavailableError(
+        'C411_NOT_CONFIGURED',
+        'Ajoutez la clé d’API Torznab de votre compte c411 dans Paramètres → Sources.',
+      );
+    }
+    return apiKey;
   }
 
   /** Releases d'un titre (d'une saison pour une série). */
@@ -291,7 +398,7 @@ export class C411Client {
       .filter((item) =>
         byId ? item.tmdbId === null || item.tmdbId === title.tmdbId : matchesTitle(item, title),
       )
-      .map((item) => toRelease(item, title.kind, this.siteUrl))
+      .map((item) => toRelease(item, title.kind))
       .filter((release): release is C411Release => release !== null)
       .filter((release) => !seen.has(release.id) && seen.add(release.id));
     return releasesFor(releases, wantedSeason);
@@ -343,6 +450,15 @@ export class C411Client {
       throw new UpstreamError(`c411 a répondu HTTP ${response.status}.`, response.status);
     }
     if (!/<rss[\s>]/i.test(body)) throw new UpstreamError('c411 a renvoyé une réponse illisible.');
-    return parseTorznab(body);
+    const items = parseTorznab(body);
+    // Un lien encodé dans l'adresse (%xx) garde la clé telle quelle : on masque les deux formes.
+    this.remember(
+      items.map((item) => ({
+        ...item,
+        downloadUrl: item.downloadUrl?.split(encodeURIComponent(apiKey)).join(apiKey) ?? null,
+      })),
+      apiKey,
+    );
+    return items;
   }
 }

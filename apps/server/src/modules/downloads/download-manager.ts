@@ -20,7 +20,7 @@ import {
   uniquePath,
 } from '../../core/fs';
 import type { Logger } from '../../core/logger';
-import { formatBytes, formatEpisodeCode, prettifyTitle } from '../../core/text';
+import { formatBytes, formatEpisodeCode, pad2, prettifyTitle } from '../../core/text';
 import { parseEpisode, parseSeasonFolder } from '../../domain/episode-parser';
 import { pickPreferredFile } from '../../domain/file-selection';
 import { classifyFile, isSampleFile } from '../../domain/media-files';
@@ -37,6 +37,8 @@ import type { SettingsService } from '../settings/settings.service';
 import { normalizeRemotePath, remoteBaseName, remoteParent } from '../source/remote-path';
 import type { SourceClient } from '../source/source-client';
 import { parseVirtualPath, safeFileName } from '../source/stremio/virtual-path';
+import type { TorrentMeta } from '../torrents/torrent-file';
+import { MOVIES_DIR, OTHER_DIR, SERIES_DIR } from '../library/library.service';
 import type { DownloadRow, DownloadsRepository, NewDownload } from './downloads.repository';
 import {
   EpisodeQueue,
@@ -46,6 +48,18 @@ import {
 } from './episode-queue';
 import { DownloadError, SegmentedTransfer, progressFile } from './segmented-transfer';
 import { buildTargetPath } from './target-path';
+import {
+  INCOMPLETE_DIR,
+  asDownloadError,
+  deleteTorrentFile,
+  isTorrentPath,
+  parseTorrentRemotePath,
+  runTorrentTransfer,
+  saveTorrentFile,
+  torrentLibraryPrefix,
+  torrentRemotePath,
+  type TorrentDownloadsOptions,
+} from './torrent-transfer';
 
 const MAX_ATTEMPTS = 6;
 const EMIT_INTERVAL_MS = 500;
@@ -56,6 +70,8 @@ const DISK_MARGIN_BYTES = 64 * 1024 * 1024;
 
 interface ActiveDownload {
   id: number;
+  /** Téléchargement par torrent (confié au moteur, hors de la limite de simultanés). */
+  torrent: boolean;
   controller: AbortController;
   stopReason: 'pause' | 'cancel' | 'shutdown' | null;
   downloaded: number;
@@ -74,6 +90,22 @@ export interface EnqueueFile {
   size?: number | null;
   /** Saison d'un épisode dont le nom ne la donne pas (saison cherchée sur un site). */
   season?: number | null;
+}
+
+/** Release d'un tracker à télécharger par torrent (`.torrent` déjà récupéré par le serveur). */
+export interface EnqueueTorrent {
+  /** Source (`c411`) : nom du chemin virtuel. */
+  source: string;
+  titleId: number;
+  /** Nom de la release. */
+  name: string;
+  torrentFile: Buffer;
+  meta: TorrentMeta;
+  /** Ce que couvre la release (série) : une saison, un ou plusieurs épisodes, tout le titre. */
+  scope: 'title' | 'season' | 'episode';
+  season: number | null;
+  /** Premier épisode d'une release d'épisode(s). */
+  episode: number | null;
 }
 
 /**
@@ -100,6 +132,7 @@ export class DownloadManager {
     private readonly settings: SettingsService,
     private readonly events: EventBus,
     private readonly logger: Logger,
+    private readonly torrents: TorrentDownloadsOptions | null = null,
   ) {
     this.episodes = new EpisodeQueue(
       (titleId, target) => this.addAddonEpisode(titleId, target),
@@ -249,6 +282,88 @@ export class DownloadManager {
     for (const row of created) this.emit(row.id);
     this.schedule();
     return { created: this.toItems(created), skipped };
+  }
+
+  /**
+   * Release d'un tracker : le torrent est confié au moteur (qBittorrent), qui range ses fichiers
+   * dans le dossier du titre ; les vidéos rejoignent la bibliothèque une fois terminées.
+   */
+  async enqueueTorrent(input: EnqueueTorrent): Promise<EnqueueResult> {
+    const torrents = this.requireTorrents();
+    const hash = input.meta.infoHash;
+    const remotePath = torrentRemotePath(input.source, hash, input.name);
+    const skipped = this.torrentSkipReason(input.source, hash);
+    if (skipped) return { created: [], skipped: [{ path: input.name, reason: skipped }] };
+    const title = this.titles.findById(input.titleId);
+    if (!title) throw new NotFoundError('Titre introuvable.');
+    await saveTorrentFile(torrents.storeDir, hash, input.torrentFile);
+    const row = this.repository.insert(this.describeTorrent(remotePath, input, title));
+    this.emit(row.id);
+    this.schedule();
+    return { created: this.toItems([row]), skipped: [] };
+  }
+
+  /** Torrent déjà en file ou dans la bibliothèque (vérifié avant de demander le .torrent). */
+  torrentSkipReason(source: string, hash: string): string | null {
+    const prefix = torrentLibraryPrefix(torrentRemotePath(source, hash, 'x')) as string;
+    if (this.repository.findActiveByRemotePrefix(prefix))
+      return 'Déjà dans la file de téléchargement.';
+    if (this.library.findByRemotePrefix(prefix)) return 'Déjà présent dans la bibliothèque.';
+    return null;
+  }
+
+  private requireTorrents(): TorrentDownloadsOptions {
+    if (!this.torrents) throw new ConflictError('Aucun moteur torrent configuré.');
+    return this.torrents;
+  }
+
+  /** Ligne de la file d'une release : dossier du titre (de la saison) où ranger ses fichiers. */
+  private describeTorrent(remotePath: string, input: EnqueueTorrent, title: TitleRow): NewDownload {
+    const root = this.settings.get().downloadDir;
+    const release = parseRelease(input.name);
+    const isSeries = title.kind === 'series';
+    const titleFolder = sanitizeFileName(
+      title.is_file
+        ? `${title.parsed_title}${title.year ? ` (${title.year})` : ''}`
+        : title.folder_name,
+    );
+    const season = isSeries && input.scope !== 'title' ? input.season : null;
+    const folder = isSeries
+      ? season === null
+        ? path.join(root, SERIES_DIR, titleFolder)
+        : path.join(
+            root,
+            SERIES_DIR,
+            titleFolder,
+            season === 0 ? 'Spéciaux' : `Saison ${pad2(season)}`,
+          )
+      : title.kind === 'movie'
+        ? path.join(root, MOVIES_DIR, titleFolder)
+        : path.join(root, OTHER_DIR, sanitizeFileName(input.name));
+    const code = !isSeries
+      ? null
+      : input.scope === 'title'
+        ? 'Intégrale'
+        : input.scope === 'season'
+          ? `Saison ${season}`
+          : formatEpisodeCode(season, input.episode);
+    const quality = [release.info.resolution, release.info.source].filter(Boolean).join(' ');
+    const subtitle = [code, quality || null, release.info.languages.join(' ') || null]
+      .filter(Boolean)
+      .join(' · ');
+    return {
+      kind: isSeries ? 'episode' : 'movie',
+      title_id: title.id,
+      title: displayTitle(title),
+      subtitle: subtitle || null,
+      season,
+      episode: isSeries && input.scope === 'episode' ? input.episode : null,
+      year: title.year ?? release.year,
+      remote_path: remotePath,
+      file_name: input.name,
+      target_path: folder,
+      total_bytes: input.meta.totalSize,
+    };
   }
 
   /**
@@ -490,7 +605,8 @@ export class DownloadManager {
       state.controller.abort();
       await state.task;
     } else {
-      await removePart(row.target_path);
+      if (isTorrentPath(row.remote_path)) await this.dropTorrent(row, true);
+      else await removePart(row.target_path);
       this.repository.update(id, {
         status: 'canceled',
         downloaded_bytes: 0,
@@ -509,10 +625,20 @@ export class DownloadManager {
       state.controller.abort();
       await state.task;
     }
+    const prefix = isTorrentPath(row.remote_path) ? torrentLibraryPrefix(row.remote_path) : null;
     if (row.status === 'completed') {
-      if (deleteFile && row.library_item_id !== null) {
+      if (deleteFile && prefix) {
+        // Torrent : retiré du moteur avec ses fichiers (fin du partage), puis ses vidéos de la
+        // bibliothèque (dossiers vidés compris).
+        await this.dropTorrent(row, true);
+        for (const item of this.library.listByRemotePrefix(prefix)) {
+          await this.library.remove(item.id, true).catch(() => undefined);
+        }
+      } else if (deleteFile && row.library_item_id !== null) {
         await this.library.remove(row.library_item_id, true).catch(() => undefined);
       }
+    } else if (prefix) {
+      await this.dropTorrent(row, true);
     } else {
       await removePart(row.target_path);
     }
@@ -548,8 +674,12 @@ export class DownloadManager {
 
   private schedule(): void {
     if (this.stopping) return;
+    // Torrents : le moteur gère ses propres connexions ; ils n'occupent pas de place parmi les
+    // téléchargements simultanés.
+    for (const row of this.repository.queuedTorrents([...this.active.keys()])) this.startTask(row);
     const max = this.settings.get().maxConcurrentDownloads;
-    while (this.active.size < max) {
+    const running = () => [...this.active.values()].filter((state) => !state.torrent).length;
+    while (running() < max) {
       const next = this.repository.nextQueued([...this.active.keys()]);
       if (!next) break;
       this.startTask(next);
@@ -560,6 +690,7 @@ export class DownloadManager {
     const now = Date.now();
     const state: ActiveDownload = {
       id: row.id,
+      torrent: isTorrentPath(row.remote_path),
       controller: new AbortController(),
       stopReason: null,
       downloaded: row.downloaded_bytes,
@@ -597,8 +728,12 @@ export class DownloadManager {
     let attempt = 0;
     for (;;) {
       try {
-        await this.transfer(state);
-        await this.finalize(state);
+        if (state.torrent) {
+          await this.finalizeTorrent(state, await this.transferTorrent(state));
+        } else {
+          await this.transfer(state);
+          await this.finalize(state);
+        }
         return;
       } catch (error) {
         if (state.controller.signal.aborted) {
@@ -644,8 +779,22 @@ export class DownloadManager {
     if (!row) return;
     const reason = state.stopReason ?? 'pause';
     state.speed = 0;
+    if (state.torrent && reason === 'pause') {
+      const hash = parseTorrentRemotePath(row.remote_path)?.hash;
+      if (hash) {
+        await this.torrents?.engine
+          .pause(hash)
+          .catch((error) =>
+            this.logger.warn(
+              { id: row.id, err: errorMessage(error) },
+              'Pause du torrent impossible',
+            ),
+          );
+      }
+    }
     if (reason === 'cancel') {
-      await removePart(row.target_path);
+      if (state.torrent) await this.dropTorrent(row, true);
+      else await removePart(row.target_path);
       this.repository.update(state.id, {
         status: 'canceled',
         downloaded_bytes: 0,
@@ -721,6 +870,150 @@ export class DownloadManager {
     } finally {
       this.repository.saveProgress(state.id, state.downloaded, state.total);
     }
+  }
+
+  /** Retire un torrent du moteur (et ses fichiers) et oublie son `.torrent`. */
+  private async dropTorrent(row: DownloadRow, deleteFiles: boolean): Promise<void> {
+    const hash = parseTorrentRemotePath(row.remote_path)?.hash;
+    if (!hash || !this.torrents) return;
+    await this.torrents.engine
+      .remove(hash, deleteFiles)
+      .catch((error) =>
+        this.logger.warn({ id: row.id, err: errorMessage(error) }, 'Torrent non retiré du moteur'),
+      );
+    await deleteTorrentFile(this.torrents.storeDir, hash).catch(() => undefined);
+  }
+
+  /** Torrent : confié au moteur, suivi jusqu'à ce que ses fichiers soient à leur place. */
+  private async transferTorrent(state: ActiveDownload): Promise<string> {
+    const row = this.repository.findById(state.id);
+    if (!row) throw new DownloadError('Téléchargement supprimé.', false);
+    const torrents = this.torrents;
+    if (!torrents) throw new DownloadError('Aucun moteur torrent configuré.', false);
+    const hash = parseTorrentRemotePath(row.remote_path)?.hash;
+    if (!hash) throw new DownloadError('Torrent invalide.', false);
+    await ensureDir(row.target_path);
+    const root = this.settings.get().downloadDir;
+    let checkedSpace = false;
+    try {
+      const done = await runTorrentTransfer({
+        engine: torrents.engine,
+        storeDir: torrents.storeDir,
+        hash,
+        savePath: row.target_path,
+        incompletePath: path.join(root, INCOMPLETE_DIR),
+        signal: state.controller.signal,
+        onProgress: (progress) => {
+          state.downloaded = progress.downloadedBytes;
+          state.total = progress.totalBytes ?? state.total;
+          state.lastDataAt = Date.now();
+          this.onProgress(state);
+          state.speed = progress.bytesPerSecond;
+          if (!checkedSpace && state.total) {
+            checkedSpace = true;
+            void this.warnDiskSpace(row, root, state.total - state.downloaded);
+          }
+        },
+      });
+      return done.savePath;
+    } finally {
+      this.repository.saveProgress(state.id, state.downloaded, state.total);
+    }
+  }
+
+  /** Torrent trop gros pour le disque : prévenu (le moteur, lui, s'arrêtera faute de place). */
+  private async warnDiskSpace(row: DownloadRow, root: string, remaining: number): Promise<void> {
+    const disk = await getDiskSpace(root).catch(() => null);
+    if (disk && disk.free < remaining + DISK_MARGIN_BYTES) {
+      this.events.publish({
+        type: 'downloads.notice',
+        level: 'warning',
+        message: `${row.title} : espace disque insuffisant`,
+        description: `${formatBytes(remaining)} nécessaires, ${formatBytes(disk.free)} libres.`,
+      });
+    }
+  }
+
+  /**
+   * Torrent terminé : ses vidéos rejoignent la bibliothèque (le film : la plus grosse ; une
+   * série : chaque épisode, d'après son nom). Les fichiers restent où le moteur les a rangés,
+   * qui continue de les partager.
+   */
+  private async finalizeTorrent(state: ActiveDownload, savePath: string): Promise<void> {
+    const row = this.repository.findById(state.id);
+    if (!row) return;
+    const torrents = this.requireTorrents();
+    const parsed = parseTorrentRemotePath(row.remote_path);
+    if (!parsed) return;
+    const prefix = torrentLibraryPrefix(row.remote_path) as string;
+    let files: Awaited<ReturnType<typeof torrents.engine.files>>;
+    try {
+      files = await torrents.engine.files(parsed.hash);
+    } catch (error) {
+      throw asDownloadError(error);
+    }
+    const videos = files
+      .filter((file) => classifyFile(file.path) === 'video' && !isSampleFile(file.path))
+      .sort((a, b) => b.size - a.size);
+    const kept = row.kind === 'movie' ? videos.slice(0, 1) : videos;
+    for (const file of kept) {
+      if ((await fileSize(file.path)) === null) {
+        throw new DownloadError(
+          `Torrent terminé, mais Lumière ne trouve pas ses fichiers (${file.path}). Si qBittorrent ` +
+            'tourne sur une autre machine ou dans un autre conteneur, indiquez dans Paramètres → ' +
+            'Sources le dossier de la bibliothèque tel qu’il le voit.',
+          false,
+        );
+      }
+    }
+    const added: LibraryRow[] = [];
+    for (const file of kept) {
+      const base = path.basename(file.path);
+      const ref = parseEpisode(
+        base,
+        parseSeasonFolder(path.basename(path.dirname(file.path))) ?? row.season,
+      );
+      const isEpisode = row.kind === 'episode';
+      added.push(
+        this.library.add({
+          kind: row.kind === 'file' ? 'other' : row.kind,
+          title_id: row.title_id,
+          title: row.title,
+          season: isEpisode ? (ref.season ?? row.season) : null,
+          episode: isEpisode ? ref.episode : null,
+          year: row.year,
+          file_path: file.path,
+          file_name: base,
+          size_bytes: file.size,
+          remote_path: `${prefix}${safeFileName(path.relative(savePath, file.path).split(path.sep).join('/'))}`,
+        }),
+      );
+    }
+    const size = files.reduce((sum, file) => sum + file.size, 0) || state.total || 0;
+    this.repository.update(state.id, {
+      status: 'completed',
+      completed_at: new Date().toISOString(),
+      downloaded_bytes: size,
+      total_bytes: size,
+      target_path: added.length === 1 ? (added[0]?.file_path ?? savePath) : savePath,
+      error:
+        added.length === 0
+          ? `Aucune vidéo dans ce torrent : fichiers gardés dans ${savePath}.`
+          : null,
+      library_item_id: added[0]?.id ?? null,
+    });
+    state.downloaded = size;
+    state.total = size;
+    state.speed = 0;
+    if (added.length > 1) {
+      this.events.publish({
+        type: 'downloads.notice',
+        level: 'success',
+        message: `${row.title} : ${added.length} épisodes ajoutés à la bibliothèque`,
+        description: row.file_name,
+      });
+    }
+    this.logger.info({ id: state.id, videos: added.length }, 'Torrent terminé');
   }
 
   private async finalize(state: ActiveDownload): Promise<void> {

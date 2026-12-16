@@ -73,6 +73,15 @@ export class DownloadsRepository {
       .get(remotePath) as DownloadRow | undefined;
   }
 
+  /** Téléchargement actif dont le chemin commence par `prefix` (même torrent). */
+  findActiveByRemotePrefix(prefix: string): DownloadRow | undefined {
+    return this.db
+      .prepare(
+        `SELECT * FROM downloads WHERE substr(remote_path, 1, ?) = ? AND status IN ${ACTIVE_STATUSES} LIMIT 1`,
+      )
+      .get(prefix.length, prefix) as DownloadRow | undefined;
+  }
+
   /** Ordre d'affichage : en cours, en attente, en pause, échecs, puis terminés (plus récents d'abord). */
   list(): DownloadRow[] {
     return this.db
@@ -86,14 +95,28 @@ export class DownloadsRepository {
       .all() as DownloadRow[];
   }
 
+  /** Prochain téléchargement direct en attente (les torrents ont leur propre file). */
   nextQueued(excludeIds: number[]): DownloadRow | undefined {
     const exclusion =
       excludeIds.length > 0 ? `AND id NOT IN (${excludeIds.map(() => '?').join(',')})` : '';
     return this.db
       .prepare(
-        `SELECT * FROM downloads WHERE status = 'queued' ${exclusion} ORDER BY id ASC LIMIT 1`,
+        `SELECT * FROM downloads WHERE status = 'queued' AND remote_path NOT LIKE '/@torrent/%'
+         ${exclusion} ORDER BY id ASC LIMIT 1`,
       )
       .get(...excludeIds) as DownloadRow | undefined;
+  }
+
+  /** Torrents en attente : tous confiés au moteur en même temps. */
+  queuedTorrents(excludeIds: number[]): DownloadRow[] {
+    const exclusion =
+      excludeIds.length > 0 ? `AND id NOT IN (${excludeIds.map(() => '?').join(',')})` : '';
+    return this.db
+      .prepare(
+        `SELECT * FROM downloads WHERE status = 'queued' AND remote_path LIKE '/@torrent/%'
+         ${exclusion} ORDER BY id ASC`,
+      )
+      .all(...excludeIds) as DownloadRow[];
   }
 
   update(id: number, fields: MutableFields): DownloadRow | undefined {

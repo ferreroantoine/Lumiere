@@ -67,6 +67,8 @@ createDemoServer({
         // Faux Torznab de c411 (clé « demo ») : l'onglet C411 des fiches liste des releases fictives.
         C411_API_KEY: process.env.C411_API_KEY ?? 'demo',
         C411_API_URL: `http://127.0.0.1:${port}/c411/api/torznab`,
+        // Faux qBittorrent : les releases c411 se « téléchargent » en une vingtaine de secondes.
+        QBITTORRENT_URL: process.env.QBITTORRENT_URL ?? `http://127.0.0.1:${port}/qbittorrent`,
       },
     },
   );

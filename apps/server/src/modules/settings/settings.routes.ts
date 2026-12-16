@@ -4,14 +4,17 @@ import type {
   AddonTestResult,
   ApiKeyTestResult,
   SubtitleProvidersTestResult,
+  TorrentEngineStatus,
 } from '@lumiere/shared';
 import { z } from 'zod';
 import type { Container } from '../../container';
 import { errorMessage } from '../../core/errors';
 import { TmdbClient } from '../metadata/tmdb.client';
+import { QBittorrentEngine } from '../torrents/qbittorrent.engine';
 import { normalizeAddonUrl } from '../source/stremio/stremio-addon';
 import { OpenSubtitlesClient } from '../subtitles/opensubtitles.client';
 import { providesSubtitles } from '../subtitles/subtitle-addons';
+import { normalizeQbittorrentUrl } from './settings.service';
 
 const TYPE_LABELS: Record<string, string> = { movie: 'films', series: 'séries' };
 
@@ -47,6 +50,9 @@ const SettingsUpdateSchema = z
     preferredSubtitleLanguage: LanguageCode,
     subtitleAddonUrls: z.array(z.string().max(2000)).max(10),
     openSubtitlesUsername: z.string().max(200),
+    qbittorrentUrl: z.string().max(500),
+    qbittorrentUsername: z.string().max(200),
+    qbittorrentLibraryPath: z.string().max(1000),
     customSources: z
       .array(
         z.object({
@@ -73,12 +79,14 @@ const SettingsUpdateSchema = z
     openSubtitlesPassword: z.string().max(500),
     oneFichierApiKey: z.string().max(500),
     c411ApiKey: z.string().max(500),
+    qbittorrentPassword: z.string().max(500),
   })
   .partial()
   .strict();
 
 export function registerSettingsRoutes(server: FastifyInstance, container: Container): void {
-  const { settings, config, addons, subtitleAddons, oneFichier, c411, logger } = container;
+  const { settings, config, addons, subtitleAddons, oneFichier, c411, torrents, logger } =
+    container;
   const app = server.withTypeProvider<ZodTypeProvider>();
 
   app.get('/settings', async () => settings.toResponse());
@@ -263,6 +271,43 @@ export function registerSettingsRoutes(server: FastifyInstance, container: Conta
       } catch (error) {
         return { ok: false, message: errorMessage(error) };
       }
+    },
+  );
+
+  // Moteur torrent : celui des paramètres enregistrés, ou un qBittorrent externe saisi (adresse,
+  // identifiant, mot de passe ; le mot de passe enregistré sert si aucun n'est saisi).
+  app.post(
+    '/settings/test-qbittorrent',
+    {
+      schema: {
+        body: z
+          .object({
+            url: z.string().max(500),
+            username: z.string().max(200),
+            password: z.string().max(500),
+          })
+          .partial()
+          .optional(),
+      },
+    },
+    async (request): Promise<TorrentEngineStatus> => {
+      const body = request.body ?? {};
+      if (body.url === undefined) return torrents.status({ start: true });
+      let url: string;
+      try {
+        url = normalizeQbittorrentUrl(body.url);
+      } catch (error) {
+        return { mode: 'external', available: false, version: null, message: errorMessage(error) };
+      }
+      if (!url) return torrents.status({ start: true });
+      const engine = new QBittorrentEngine({
+        mode: 'external',
+        url: () => url,
+        username: () => body.username ?? settings.get().qbittorrentUsername,
+        password: () => body.password || settings.getQbittorrentPassword(),
+        pathMapping: () => null,
+      });
+      return engine.status();
     },
   );
 }

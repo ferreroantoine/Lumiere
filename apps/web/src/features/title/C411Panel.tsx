@@ -1,13 +1,11 @@
-import { Check, Copy, ExternalLink, Loader2, Magnet, Users } from 'lucide-react';
+import { Check, Download, Loader2, Magnet, Users } from 'lucide-react';
 import { useState } from 'react';
 import type { C411Release, SeasonEntry, TitleDetails } from '@lumiere/shared';
 import { errorMessage } from '../../api/client';
-import { useC411Releases } from '../../api/queries';
+import { useC411Releases, useDownloadC411 } from '../../api/queries';
 import { ReleaseBadges } from '../../components/media/ReleaseBadges';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
-import { buttonClasses } from '../../components/ui/button-styles';
-import { cn } from '../../lib/cn';
 import { formatBytes, formatRelativeDate } from '../../lib/format';
 
 function scopeLabel(release: C411Release, kind: TitleDetails['kind']): string | null {
@@ -20,38 +18,18 @@ function scopeLabel(release: C411Release, kind: TitleDetails['kind']): string | 
   return kind === 'series' ? 'Intégrale' : null;
 }
 
-/** Copie le magnet de la release (le bouton le confirme un instant). */
-function CopyMagnet({ magnet }: { magnet: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Button
-      size="sm"
-      variant="glass"
-      icon={copied ? <Check className="size-4" /> : <Copy className="size-4" />}
-      title="Lien magnet de la release, à coller dans votre client torrent"
-      onClick={() => {
-        void navigator.clipboard
-          .writeText(magnet)
-          .then(() => {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 2000);
-          })
-          .catch(() => undefined);
-      }}
-    >
-      {copied ? 'Copié' : 'Copier le magnet'}
-    </Button>
-  );
-}
-
 /**
  * c411 (tracker BitTorrent privé) : les releases d'un titre, trouvées avec la clé d'API Torznab
- * du compte. Le téléchargement par Lumière viendra avec un moteur torrent ; en attendant, le
- * magnet se copie et la page du torrent s'ouvre sur c411.
+ * du compte. « Télécharger » fait tout depuis Lumière : le serveur récupère le .torrent et le
+ * confie à qBittorrent, puis les vidéos terminées rejoignent la bibliothèque. On ne passe
+ * jamais par le site.
  */
 export function C411Panel({ title, season }: { title: TitleDetails; season?: SeasonEntry }) {
   const seasonNumber = title.kind === 'series' ? (season?.number ?? null) : null;
   const releases = useC411Releases(title.id, seasonNumber);
+  const download = useDownloadC411();
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [added, setAdded] = useState<Set<string>>(() => new Set());
 
   if (releases.isPending) {
     return (
@@ -73,19 +51,35 @@ export function C411Panel({ title, season }: { title: TitleDetails; season?: Sea
       </p>
     );
   }
+
+  const start = (release: C411Release) => {
+    setPendingId(release.id);
+    download.mutate(
+      { titleId: title.id, releaseId: release.id, season: seasonNumber },
+      {
+        onSuccess: (result) => {
+          if (result.created.length > 0) setAdded((current) => new Set(current).add(release.id));
+        },
+        onSettled: () => setPendingId(null),
+      },
+    );
+  };
+
   return (
     <div className="flex flex-col gap-3">
       <p className="flex max-w-2xl items-start gap-2 text-sm text-zinc-300">
         <Magnet className="mt-0.5 size-4 shrink-0 text-zinc-400" />
         <span>
           Releases du tracker c411
-          {seasonNumber !== null ? ' (saison complète d’abord)' : ''}. Copiez le magnet dans votre
-          client torrent, ou ouvrez la page du torrent sur c411.
+          {seasonNumber !== null ? ' (saison complète d’abord)' : ''}. Lumière les télécharge
+          lui-même et les range dans la bibliothèque ; elles restent partagées ensuite pour votre
+          ratio.
         </span>
       </p>
       <ul className="flex flex-col gap-2">
         {items.map((release) => {
           const scope = scopeLabel(release, title.kind);
+          const isAdded = added.has(release.id);
           return (
             <li
               key={release.id}
@@ -115,16 +109,17 @@ export function C411Panel({ title, season }: { title: TitleDetails; season?: Sea
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2">
-                <CopyMagnet magnet={release.magnet} />
-                <a
-                  href={release.pageUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={cn(buttonClasses({ variant: 'glass', size: 'sm' }))}
+                <Button
+                  size="sm"
+                  variant={isAdded ? 'glass' : 'primary'}
+                  icon={isAdded ? <Check className="size-4" /> : <Download className="size-4" />}
+                  loading={pendingId === release.id}
+                  disabled={isAdded || (pendingId !== null && pendingId !== release.id)}
+                  title="Lumière récupère le .torrent et le télécharge avec qBittorrent"
+                  onClick={() => start(release)}
                 >
-                  <ExternalLink className="size-4" />
-                  Ouvrir sur c411
-                </a>
+                  {isAdded ? 'Ajouté' : 'Télécharger'}
+                </Button>
               </div>
             </li>
           );

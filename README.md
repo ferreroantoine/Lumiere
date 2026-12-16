@@ -176,10 +176,29 @@ désactivée (aucune requête n'est envoyée à c411).
 
 Une fois la clé enregistrée, **Télécharger** propose un onglet **C411** : releases du film (ou de
 la saison choisie, saison complète d'abord), avec qualité, langues, codecs, taille et seeders.
-Saison, épisode ou intégrale sont déduits du nom de la release. **Copier le magnet** et
-**Ouvrir sur c411** permettent de récupérer le torrent dans votre client ; le téléchargement par
-Lumière n'est pas encore disponible. La clé reste sur le serveur : les liens `.torrent` de c411
-l'embarquent, Lumière n'en garde que l'empreinte, la taille et la page du torrent.
+Saison, épisode ou intégrale sont déduits du nom de la release.
+
+**Télécharger** sur une release fait tout depuis Lumière, sans passer par le site : le serveur
+récupère le `.torrent` par l'API (avec votre clé), le confie à **qBittorrent**, suit
+l'avancement dans **Téléchargements** (pause, reprise, annulation) et range les vidéos dans la
+bibliothèque (`Films/<Titre (Année)>/`, `Séries/<Série>/Saison 02/` : un élément par
+épisode d'une saison complète). Les fichiers en cours attendent dans
+`<bibliothèque>/.torrents-en-cours`. Une fois terminés, ils restent partagés par qBittorrent
+(ratio du tracker) ; supprimer le téléchargement avec ses fichiers retire aussi le torrent.
+
+- **Avec Docker** : qBittorrent (`qbittorrent-nox`) est inclus dans l'image. Lumière le lance
+  lui-même au premier téléchargement, avec son propre profil dans `data/qbittorrent` et une
+  interface réservée à la machine : rien à régler. Ouvrez le port **6881** (TCP et UDP) sur la
+  box vers la machine pour mieux partager.
+- **Sans Docker**, ou pour utiliser votre propre qBittorrent : activez son interface web
+  (Outils → Options → Interface web), puis indiquez son adresse, son identifiant et son mot de
+  passe dans **Paramètres → Sources → Moteur torrent**, et **Tester la connexion**. Depuis le
+  conteneur Docker, le qBittorrent du PC s'atteint par `http://host.docker.internal:8080` ;
+  indiquez alors aussi le **dossier de la bibliothèque vu par qBittorrent** (par exemple
+  `C:\Users\vous\Lumiere\media`), Lumière traduisant les chemins.
+
+La clé reste sur le serveur : les liens `.torrent` de c411 l'embarquent et ne sont jamais
+envoyés à l'interface, qui ne reçoit que l'empreinte, la taille et les seeders.
 
 ### Avec Docker
 
@@ -205,7 +224,8 @@ demo` limite les connexions simultanées à un même fichier, comme un hébergeu
 éprouver les positionnements du lecteur). Un faux 1fichier (compte premium, clé `demo`) et un
 faux site de liens (avec des saisons complètes en .zip) servent les sites : ajoutez le site
 `http://127.0.0.1:8585/site-demo/?q={titre}`. Un faux Torznab de c411 (clé `demo`) alimente
-l'onglet **C411** des fiches avec des releases fictives.
+l'onglet **C411** des fiches avec des releases fictives, et un faux qBittorrent les « télécharge »
+(une vidéo de démonstration recopiée peu à peu).
 
 ---
 
@@ -224,21 +244,26 @@ La plupart des réglages se font dans l'interface (**Paramètres**), rangés en 
 Les variables d'environnement définissent les valeurs de départ. Elles peuvent aussi être
 placées dans un fichier `.env` à la racine du dépôt (copiez [`.env.example`](.env.example)) :
 
-| Variable                       | Défaut                                            | Rôle                                                                                                                                                       |
-| ------------------------------ | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HOST`                         | `127.0.0.1`                                       | Interface réseau. `0.0.0.0` pour accéder à Lumière depuis la TV, le téléphone…                                                                             |
-| `PORT`                         | `8484`                                            | Port HTTP.                                                                                                                                                 |
-| `DATA_DIR`                     | `./data`                                          | Base de données, caches (affiches, sous-titres).                                                                                                           |
-| `MEDIA_DIR`                    | `<DATA_DIR>/media`                                | Dossier des téléchargements (modifiable dans l'interface).                                                                                                 |
-| `TMDB_API_KEY`                 | —                                                 | Clé TMDB (v3) ou jeton d'accès (v4) : indispensable, le catalogue en vient.                                                                                |
-| `STREMIO_ADDON_URLS`           | `https://st.111477.xyz/manifest.json`             | Extensions Stremio qui fournissent les fichiers, par ordre de préférence, séparées par des virgules (`STREMIO_ADDON_URL` : ancien nom, une seule adresse). |
-| `SUBTITLE_ADDON_URLS`          | `https://opensubtitles-v3.strem.io/manifest.json` | Extensions Stremio de sous-titres, séparées par des virgules (vide : aucune).                                                                              |
-| `OPENSUBTITLES_API_KEY`        | —                                                 | Clé d'API OpenSubtitles.com (sous-titres faits pour le fichier exact).                                                                                     |
-| `ONEFICHIER_API_KEY`           | —                                                 | Clé d'API d'un compte 1fichier premium (liens des sources personnalisées).                                                                                 |
-| `C411_API_KEY`                 | —                                                 | Clé d'API Torznab d'un compte c411 : active l'onglet C411 des fiches (sans clé, source désactivée).                                                        |
-| `C411_API_URL`                 | `https://c411.org/api/torznab`                    | Adresse de l'API Torznab de c411.                                                                                                                          |
-| `FFMPEG_PATH` / `FFPROBE_PATH` | `ffmpeg` / `ffprobe`                              | Chemins des binaires s'ils ne sont pas dans le PATH.                                                                                                       |
-| `LOG_LEVEL`                    | `info`                                            | `debug` pour diagnostiquer.                                                                                                                                |
+| Variable                             | Défaut                                            | Rôle                                                                                                                                                       |
+| ------------------------------------ | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HOST`                               | `127.0.0.1`                                       | Interface réseau. `0.0.0.0` pour accéder à Lumière depuis la TV, le téléphone…                                                                             |
+| `PORT`                               | `8484`                                            | Port HTTP.                                                                                                                                                 |
+| `DATA_DIR`                           | `./data`                                          | Base de données, caches (affiches, sous-titres).                                                                                                           |
+| `MEDIA_DIR`                          | `<DATA_DIR>/media`                                | Dossier des téléchargements (modifiable dans l'interface).                                                                                                 |
+| `TMDB_API_KEY`                       | —                                                 | Clé TMDB (v3) ou jeton d'accès (v4) : indispensable, le catalogue en vient.                                                                                |
+| `STREMIO_ADDON_URLS`                 | `https://st.111477.xyz/manifest.json`             | Extensions Stremio qui fournissent les fichiers, par ordre de préférence, séparées par des virgules (`STREMIO_ADDON_URL` : ancien nom, une seule adresse). |
+| `SUBTITLE_ADDON_URLS`                | `https://opensubtitles-v3.strem.io/manifest.json` | Extensions Stremio de sous-titres, séparées par des virgules (vide : aucune).                                                                              |
+| `OPENSUBTITLES_API_KEY`              | —                                                 | Clé d'API OpenSubtitles.com (sous-titres faits pour le fichier exact).                                                                                     |
+| `ONEFICHIER_API_KEY`                 | —                                                 | Clé d'API d'un compte 1fichier premium (liens des sources personnalisées).                                                                                 |
+| `C411_API_KEY`                       | —                                                 | Clé d'API Torznab d'un compte c411 : active l'onglet C411 des fiches (sans clé, source désactivée).                                                        |
+| `C411_API_URL`                       | `https://c411.org/api/torznab`                    | Adresse de l'API Torznab de c411.                                                                                                                          |
+| `QBITTORRENT_URL`                    | —                                                 | qBittorrent externe (interface web) ; vide : celui que Lumière lance (aussi dans Paramètres).                                                              |
+| `QBITTORRENT_USERNAME` / `_PASSWORD` | —                                                 | Identifiants de ce qBittorrent externe.                                                                                                                    |
+| `QBITTORRENT_NOX_PATH`               | `qbittorrent-nox`                                 | qBittorrent lancé par Lumière (`off` : jamais). Inclus dans l'image Docker.                                                                                |
+| `QBITTORRENT_WEBUI_PORT`             | `8999`                                            | Port local (127.0.0.1) de son interface web, réservée à Lumière.                                                                                           |
+| `QBITTORRENT_PEER_PORT`              | `6881`                                            | Port des pairs BitTorrent (à ouvrir sur la box).                                                                                                           |
+| `FFMPEG_PATH` / `FFPROBE_PATH`       | `ffmpeg` / `ffprobe`                              | Chemins des binaires s'ils ne sont pas dans le PATH.                                                                                                       |
+| `LOG_LEVEL`                          | `info`                                            | `debug` pour diagnostiquer.                                                                                                                                |
 
 > **Pourquoi des extensions Stremio ?** Le site a.111477.xyz impose une vérification Cloudflare
 > que seul un vrai navigateur passe : Lumière ne le lit plus. Son extension Stremio

@@ -21,6 +21,8 @@ import type {
   LibraryItem,
   LibraryScanResult,
   C411Releases,
+  QBittorrentTest,
+  TorrentEngineStatus,
   LoadixReleases,
   MediaRef,
   OneFichierFileInfo,
@@ -138,6 +140,27 @@ export function useC411Releases(titleId: number, season: number | null) {
       api<C411Releases>(`/titles/${titleId}/c411`, { query: { season: season ?? undefined } }),
     staleTime: 10 * 60_000,
     retry: false,
+  });
+}
+
+/**
+ * Télécharge une release c411 avec Lumière : le serveur récupère le .torrent (clé du compte) et
+ * le confie à qBittorrent ; le téléchargement apparaît dans la file comme les autres.
+ */
+export function useDownloadC411() {
+  const invalidate = useInvalidateAfterDownload();
+  return useMutation({
+    mutationFn: (input: { titleId: number; releaseId: string; season: number | null }) =>
+      api<EnqueueResult>(`/titles/${input.titleId}/c411/${input.releaseId}/download`, {
+        method: 'POST',
+        body: { season: input.season },
+      }),
+    onSuccess: (result) => {
+      reportEnqueue(result);
+      invalidate();
+    },
+    onError: (error) =>
+      toast.error('Téléchargement impossible', { description: errorMessage(error) }),
   });
 }
 
@@ -448,6 +471,23 @@ export function useTestOneFichier() {
         method: 'POST',
         body: apiKey ? { apiKey } : {},
       }),
+  });
+}
+
+/** Moteur torrent (qBittorrent de Lumière, ou celui des paramètres). */
+export function useTorrentStatus() {
+  return useQuery({
+    queryKey: ['torrents', 'status'] as const,
+    queryFn: () => api<TorrentEngineStatus>('/torrents/status'),
+    staleTime: 30_000,
+  });
+}
+
+/** Teste qBittorrent : celui des paramètres, ou l'adresse saisie (identifiants compris). */
+export function useTestQbittorrent() {
+  return useMutation({
+    mutationFn: (input?: QBittorrentTest) =>
+      api<TorrentEngineStatus>('/settings/test-qbittorrent', { method: 'POST', body: input ?? {} }),
   });
 }
 

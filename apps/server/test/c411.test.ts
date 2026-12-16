@@ -2,7 +2,6 @@ import http from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   C411Client,
-  magnetLink,
   matchesTitle,
   parseScope,
   parseTorznab,
@@ -30,8 +29,6 @@ const DUNE: C411Title = {
   year: 2021,
 };
 
-const SITE = 'https://tracker.test';
-
 function item(fields: Partial<TorznabItem> & { title: string }): TorznabItem {
   return {
     hash: hashOf(1),
@@ -41,12 +38,13 @@ function item(fields: Partial<TorznabItem> & { title: string }): TorznabItem {
     freeleech: false,
     publishedAt: null,
     tmdbId: null,
+    downloadUrl: null,
     ...fields,
   };
 }
 
 function release(name: string, kind: C411Title['kind'], extra: Partial<TorznabItem> = {}) {
-  const result = toRelease(item({ title: name, ...extra }), kind, SITE);
+  const result = toRelease(item({ title: name, ...extra }), kind);
   if (!result) throw new Error('release illisible');
   return result;
 }
@@ -75,6 +73,8 @@ describe('réponse Torznab', () => {
       freeleech: true,
       publishedAt: '2026-12-11T01:28:14.000Z',
       tmdbId: 438631,
+      // Lien du .torrent (avec la clé) : gardé par le serveur, jamais présenté.
+      downloadUrl: `https://tracker.test/api?t=get&id=${hashOf(0xabc)}&apikey=${FAKE_KEY}`,
     });
     expect(second?.hash).toBeNull();
   });
@@ -100,7 +100,7 @@ describe('réponse Torznab', () => {
 });
 
 describe('release c411', () => {
-  it('ne garde ni lien .torrent ni clé : empreinte, taille, page et magnet reconstruits', () => {
+  it('ne présente ni lien .torrent ni clé : empreinte, taille, seeders', () => {
     const [parsed] = parseTorznab(
       torznabFeed([
         {
@@ -112,29 +112,23 @@ describe('release c411', () => {
         },
       ]),
     );
-    const result = toRelease(parsed as TorznabItem, 'movie', SITE);
+    expect(parsed?.downloadUrl).toContain('t=get');
+    const result = toRelease(parsed as TorznabItem, 'movie');
     expect(result).toMatchObject({
       id: hashOf(0xabc),
       scope: 'title',
       size: 9749671601,
       seeders: 54,
       info: { resolution: '1080p', videoCodec: 'H.264', group: 'BYOR' },
-      pageUrl: `${SITE}/torrents/${hashOf(0xabc)}`,
-      magnet: `magnet:?xt=urn:btih:${hashOf(0xabc)}&dn=Dune.2021.MULTi.VFF.1080p.WEB.EAC3.5.1.Atmos.H264-BYOR`,
     });
+    expect(result).not.toHaveProperty('downloadUrl');
     expect(result?.info.languages).toContain('MULTi');
     expect(JSON.stringify(result)).not.toContain(FAKE_KEY);
     expect(JSON.stringify(result)).not.toContain('apikey');
   });
 
   it('écarte un résultat sans empreinte valide', () => {
-    expect(toRelease(item({ title: 'X', hash: null }), 'movie', SITE)).toBeNull();
-  });
-
-  it('encode le nom dans le magnet', () => {
-    expect(magnetLink(hashOf(1), 'Tom & Jerry (2021)')).toBe(
-      `magnet:?xt=urn:btih:${hashOf(1)}&dn=Tom%20%26%20Jerry%20(2021)`,
-    );
+    expect(toRelease(item({ title: 'X', hash: null }), 'movie')).toBeNull();
   });
 });
 
