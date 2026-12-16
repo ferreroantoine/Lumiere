@@ -163,14 +163,19 @@ function SettingsForm({ response }: { response: SettingsResponse }) {
 
   const set = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) =>
     setDraft({ ...draft, [key]: value });
-  const save = () => update.mutate(changes);
-  const cancel = () => {
-    setDraft(response.settings);
+  const clearSecrets = () => {
     setTmdbKey('');
     setOpenSubtitlesKey('');
     setOpenSubtitlesPassword('');
     setOneFichierKey('');
     setC411Key('');
+  };
+  // Les clés saisies sont vidées une fois enregistrées : si la clé était déjà configurée, la
+  // réponse du serveur ne change pas et le formulaire ne serait sinon jamais remis à zéro.
+  const save = () => update.mutate(changes, { onSuccess: clearSecrets });
+  const cancel = () => {
+    setDraft(response.settings);
+    clearSecrets();
   };
 
   return (
