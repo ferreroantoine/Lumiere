@@ -8,6 +8,7 @@ import { cn } from '../../lib/cn';
 import { playerUrl } from '../../lib/routes';
 import { EpisodeVersions } from './EpisodeVersions';
 import { SourceList } from './SourceList';
+import { StreamingSeasonPanel } from './StreamingSitePanel';
 
 /**
  * « Télécharger » : une seule liste pour toutes les sources. Rien ne leur est demandé avant
@@ -19,7 +20,15 @@ export function DownloadCard({ title, season }: { title: TitleDetails; season?: 
   const sites = settings?.customSources ?? [];
   const stremio = (settings?.stremioAddonUrls.length ?? 0) > 0;
   const c411 = settingsResponse?.c411ApiKeyConfigured ?? false;
-  const configured = stremio || c411 || sites.length > 0;
+  // Sites de streaming qui ont une adresse pour ce type de titre.
+  const streaming = (settings?.streamingSites ?? []).filter((item) =>
+    title.kind === 'movie' ? item.movieUrl : item.seriesUrl,
+  );
+  const configured = stremio || c411 || sites.length > 0 || streaming.length > 0;
+  // Pour une série, extensions et sites de streaming répondent épisode par épisode (sous leurs
+  // propres boutons) : la liste ne sert qu'à c411 et aux sites personnalisés.
+  const listed =
+    c411 || sites.length > 0 || (title.kind === 'movie' && (stremio || streaming.length > 0));
   const enqueue = useEnqueueTitle();
   const [searched, setSearched] = useState<string | null>(null);
   // La recherche demandée vaut pour ce titre et cette saison seulement.
@@ -42,7 +51,8 @@ export function DownloadCard({ title, season }: { title: TitleDetails; season?: 
 
       {!settings ? null : !configured ? (
         <p className="text-sm text-zinc-400">
-          Aucune source configurée. Ajoutez une extension Stremio, c411 ou un site dans{' '}
+          Aucune source configurée. Ajoutez une extension Stremio, c411, un site de streaming ou un
+          site (loadix.fun…) dans{' '}
           <Link
             to="/parametres?onglet=sources"
             className="font-medium text-brand-300 underline-offset-2 hover:underline"
@@ -68,7 +78,15 @@ export function DownloadCard({ title, season }: { title: TitleDetails; season?: 
           {stremio && title.kind === 'series' && season && (
             <StremioSeasonActions title={title} season={season} />
           )}
-          {searched === scope ? (
+          {title.kind === 'series' &&
+            season &&
+            streaming.map((site) => (
+              <div key={`${site.id}:${season.number}`} className="flex flex-col gap-2">
+                <p className="text-sm font-bold">{site.name}</p>
+                <StreamingSeasonPanel title={title} season={season} site={site} />
+              </div>
+            ))}
+          {!listed ? null : searched === scope ? (
             <SourceList
               key={scope}
               title={title}
@@ -76,6 +94,7 @@ export function DownloadCard({ title, season }: { title: TitleDetails; season?: 
               stremio={stremio}
               c411={c411}
               sites={sites}
+              streaming={title.kind === 'movie' ? streaming : []}
             />
           ) : (
             <Button

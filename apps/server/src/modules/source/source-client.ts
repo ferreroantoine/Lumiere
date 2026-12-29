@@ -17,6 +17,7 @@ import {
 } from './transport';
 import type { ArchiveEntries } from '../archives/archive-entries';
 import { isOneFichierPath } from './onefichier/onefichier-link';
+import { isSitePath } from './sites/site-path';
 import type { AddonLink, StremioAddons } from './stremio/stremio-addon';
 import { isVirtualPath } from './stremio/virtual-path';
 
@@ -32,6 +33,8 @@ export interface SourceClientOptions {
   oneFichier?: LinkSource;
   /** Éléments des archives zip distantes (chemins <archive>/<fichier>). */
   archives?: ArchiveEntries;
+  /** Flux des sites de streaming (chemins /@site/…). */
+  sites?: LinkSource;
 }
 
 export interface OpenFileOptions {
@@ -69,6 +72,7 @@ export class SourceClient {
   private readonly loadImpersonation: () => Promise<Transport | null>;
   private readonly oneFichier: LinkSource | null;
   private readonly archives: ArchiveEntries | null;
+  private readonly sites: LinkSource | null;
   /** Dernier renouvellement des liens de chaque fichier. */
   private readonly linkRefreshes = new Map<string, number>();
 
@@ -81,6 +85,7 @@ export class SourceClient {
     this.loadImpersonation = () => load(this.cookies);
     this.oneFichier = options.oneFichier ?? null;
     this.archives = options.archives ?? null;
+    this.sites = options.sites ?? null;
   }
 
   /** Identité HTTP présentée aux hôtes des liens (et par ffmpeg). */
@@ -137,15 +142,23 @@ export class SourceClient {
     } catch (error) {
       if (options.signal?.aborted && isAbortError(error)) throw error;
       if (error instanceof AppError) throw error;
-      const origin = isOneFichierPath(remotePath) ? '1fichier' : 'de l’extension';
+      const origin = isOneFichierPath(remotePath)
+        ? '1fichier'
+        : isSitePath(remotePath)
+          ? 'du site'
+          : 'de l’extension';
       throw new UpstreamError(`Lien ${origin} injoignable : ${errorMessage(error)}`);
     } finally {
       clearTimeout(timer);
     }
   }
 
-  /** Fournisseur des liens d'un chemin : extensions Stremio ou fichiers 1fichier. */
+  /** Fournisseur des liens d'un chemin : extensions Stremio, fichiers 1fichier, sites. */
   private linkSource(remotePath: string): LinkSource {
+    if (isSitePath(remotePath)) {
+      if (!this.sites) throw new UpstreamError('Sites de streaming indisponibles.');
+      return this.sites;
+    }
     if (isOneFichierPath(remotePath)) {
       if (!this.oneFichier) throw new UpstreamError('Fichiers 1fichier indisponibles.');
       return this.oneFichier;

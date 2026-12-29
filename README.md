@@ -115,7 +115,43 @@ téléchargements par jour. D'autres extensions de sous-titres compatibles s'ajo
 Lors d'une recherche, l'identifiant IMDb du titre, le nom et l'empreinte du fichier sont envoyés à
 ces services ; videz la liste des extensions et la clé pour n'en contacter aucun.
 
-### 6. Sites (loadix.fun…) et 1fichier premium (facultatif)
+### 6. Sites de streaming (facultatif)
+
+Lumière peut lire lui-même un site de streaming : il ouvre la page d'un film ou d'un épisode,
+suit ses lecteurs vidéo (iframes, boutons de choix du lecteur, scripts « packés » des
+hébergeurs) et en extrait les flux **MP4** ou **HLS** (m3u8), à regarder tout de suite ou à
+télécharger dans la bibliothèque.
+
+1. **Paramètres → Sources → Sites de streaming** : donnez un nom, l'adresse d'un **film** et
+   celle d'un **épisode**, en remplaçant ce qui change par des repères. Laissez une adresse vide
+   si le site ne propose pas ce type de titre.
+   - Site qui suit les identifiants TMDB : `https://site/embed/movie/{tmdb}` et
+     `https://site/embed/tv/{tmdb}/{saison}/{episode}` (`{imdb}` pour les identifiants IMDb).
+     Exemple, EmbedBandit : `https://embedbandit.com/embed/movie?tmdb={tmdb}` et
+     `https://embedbandit.com/embed/tv/{tmdb}/{saison}/{episode}`.
+   - Site avec une recherche : `https://site/?s={titre}`. Lumière suit alors le lien qui
+     ressemble le plus au titre (mêmes mots, bonne année), puis, pour une série, ceux de la
+     saison et de l'épisode (« saison-2/episode-5 », « S02E05 », « 2x05 »).
+   - Autres repères : `{titre_original}`, `{slug}` (« l-ete-85 »), `{slug_original}`,
+     `{annee}`, `{type}` « film »/« serie », `{type_en}` « movie »/« series », `{saison2}` et
+     `{episode2}` (sur deux chiffres).
+2. **Tester** cherche les flux du titre le plus populaire du catalogue et indique combien ont été
+   trouvés (avec un lien vers la page ouverte).
+
+Sur la fiche, les flux d'un film rejoignent la liste de **Télécharger** ; une série a ses boutons
+de saison pour chaque site. Les flux sont vérifiés un par un
+(format, qualité, taille ou durée) ; les fichiers de moins de 20 Mo et les flux HLS de moins de
+4 minutes (bandes-annonces, publicités) sont ignorés. Le lien d'un flux est redemandé au site
+quand il expire. Les flux HLS passent par **ffmpeg** : lus en remultiplexage et téléchargés en
+MP4 (vidéo et pistes audio recopiées, sans conversion) ; une pause les fait repartir du début.
+Quand la lecture des pages ne donne rien (lecteur entièrement écrit en JavaScript, page trop
+lente), Lumière ouvre la page dans un **Chromium sans interface** et relève les flux que le
+lecteur demande (y compris dans ses iframes, après quelques clics). Chromium est inclus dans
+l'image Docker ; ailleurs, il est cherché aux emplacements habituels (Chrome, Chromium, Edge)
+ou indiqué par `CHROMIUM_PATH`. Limite : une vérification anti-robot interactive (case à
+cocher, captcha) ne peut pas être passée.
+
+### 7. Sites (loadix.fun…) et 1fichier premium (facultatif)
 
 Pour un site qui donne des liens 1fichier mais impose une vérification anti-robot (loadix.fun,
 par exemple), c'est **vous** qui obtenez le lien dans votre navigateur, et Lumière prend la
@@ -141,10 +177,16 @@ du serveur DNS → Manuel, `1.1.1.1` et `1.0.0.1` en « Chiffré uniquement (DNS
 
 - **Sur le disque** : ce que vous avez déjà (téléchargé, en cours, ou déposé dans la
   bibliothèque), avec **Lecture**. Aucune source n'est interrogée à l'ouverture de la fiche.
-- **Télécharger** (le film, ou la saison choisie pour une série) : choisissez la source.
-  - **Extensions Stremio** : « Meilleure version » ou « Choisir une version » pour un film ;
-    « Toute la saison » ou « Épisode par épisode » pour une série (aussi pour regarder en
-    streaming).
+- **Télécharger** (le film, ou la saison choisie pour une série) : **Chercher les sources**
+  réunit leurs versions dans une seule liste, la meilleure qualité d'abord, chaque ligne
+  commençant par sa provenance. Rien n'est demandé aux sources avant.
+  - **Extensions Stremio** : « Meilleure version » pour un film ; « Toute la saison » ou
+    « Épisode par épisode » pour une série (aussi pour regarder en streaming).
+  - **c411** : ses releases, avec seeders et **Télécharger**.
+  - **Un site de streaming** : pour un film, les flux trouvés (MP4 ou HLS, qualité) avec
+    **Regarder** et **Télécharger** ; **Chercher à nouveau** relit la page. Pour une série, ses
+    boutons **Toute la saison** (le meilleur flux de chaque épisode manquant) et **Épisode par
+    épisode**.
   - **loadix.fun** : ses versions 1fichier du film (ou de la saison : saisons complètes
     d'abord) s'affichent avec leur qualité, langue et taille. **Révéler sur loadix.fun** ouvre
     la page du titre sur la version choisie ; cliquez sur « Révéler » (compte loadix,
@@ -255,13 +297,16 @@ placées dans un fichier `.env` à la racine du dépôt (copiez [`.env.example`]
 | `SUBTITLE_ADDON_URLS`                | `https://opensubtitles-v3.strem.io/manifest.json` | Extensions Stremio de sous-titres, séparées par des virgules (vide : aucune).                                                                              |
 | `OPENSUBTITLES_API_KEY`              | —                                                 | Clé d'API OpenSubtitles.com (sous-titres faits pour le fichier exact).                                                                                     |
 | `ONEFICHIER_API_KEY`                 | —                                                 | Clé d'API d'un compte 1fichier premium (liens des sources personnalisées).                                                                                 |
-| `C411_API_KEY`                       | —                                                 | Clé d'API Torznab d'un compte c411 : ajoute c411 à la liste des sources des fiches (sans clé, source désactivée).                                                        |
+| `C411_API_KEY`                       | —                                                 | Clé d'API Torznab d'un compte c411 : ajoute c411 à la liste des sources des fiches (sans clé, source désactivée).                                          |
 | `C411_API_URL`                       | `https://c411.org/api/torznab`                    | Adresse de l'API Torznab de c411.                                                                                                                          |
 | `QBITTORRENT_URL`                    | —                                                 | qBittorrent externe (interface web) ; vide : celui que Lumière lance (aussi dans Paramètres).                                                              |
 | `QBITTORRENT_USERNAME` / `_PASSWORD` | —                                                 | Identifiants de ce qBittorrent externe.                                                                                                                    |
 | `QBITTORRENT_NOX_PATH`               | `qbittorrent-nox`                                 | qBittorrent lancé par Lumière (`off` : jamais). Inclus dans l'image Docker.                                                                                |
 | `QBITTORRENT_WEBUI_PORT`             | `8999`                                            | Port local (127.0.0.1) de son interface web, réservée à Lumière.                                                                                           |
 | `QBITTORRENT_PEER_PORT`              | `6881`                                            | Port des pairs BitTorrent (à ouvrir sur la box).                                                                                                           |
+| `SITE_MIN_DURATION_SECONDS`          | `240`                                             | Sites de streaming : flux HLS plus courts ignorés (bandes-annonces, publicités).                                                                           |
+| `SITE_MIN_FILE_MB`                   | `20`                                              | Sites de streaming : fichiers vidéo plus petits ignorés.                                                                                                   |
+| `CHROMIUM_PATH`                      | auto                                              | Sites de streaming : Chromium pour les lecteurs en JavaScript (`off` pour s'en passer). `/usr/bin/chromium` dans l'image Docker.                           |
 | `FFMPEG_PATH` / `FFPROBE_PATH`       | `ffmpeg` / `ffprobe`                              | Chemins des binaires s'ils ne sont pas dans le PATH.                                                                                                       |
 | `LOG_LEVEL`                          | `info`                                            | `debug` pour diagnostiquer.                                                                                                                                |
 

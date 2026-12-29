@@ -21,11 +21,18 @@ import {
   Server,
   Sparkles,
   Trash2,
+  Tv,
   XCircle,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
-import type { AppSettings, CustomSource, SettingsResponse, SettingsUpdate } from '@lumiere/shared';
+import type {
+  AppSettings,
+  CustomSource,
+  SettingsResponse,
+  SettingsUpdate,
+  StreamingSite,
+} from '@lumiere/shared';
 import { errorMessage } from '../../api/client';
 import {
   useRefreshCatalog,
@@ -36,6 +43,7 @@ import {
   useTestQbittorrent,
   useTorrentStatus,
   useTestOneFichier,
+  useTestStreamingSite,
   useTestSubtitles,
   useTestTmdb,
   useUpdateSettings,
@@ -96,6 +104,7 @@ const TAB_FIELDS: Record<SettingsTab, Array<keyof SettingsUpdate>> = {
   ],
   sources: [
     'stremioAddonUrls',
+    'streamingSites',
     'customSources',
     'oneFichierApiKey',
     'c411ApiKey',
@@ -373,6 +382,18 @@ function SettingsForm({ response }: { response: SettingsResponse }) {
             <StreamAddonsGroup
               urls={draft.stremioAddonUrls}
               onChange={(urls) => set('stremioAddonUrls', urls)}
+            />
+          </Section>
+
+          <Section
+            tone="teal"
+            icon={<Tv />}
+            title="Sites de streaming"
+            description="Lumière ouvre lui-même la page d’un film ou d’un épisode, suit ses lecteurs vidéo et en extrait les flux (MP4, HLS), à regarder ou à télécharger depuis « Télécharger » sur la fiche."
+          >
+            <StreamingSitesGroup
+              sites={draft.streamingSites}
+              onChange={(sites) => set('streamingSites', sites)}
             />
           </Section>
 
@@ -1326,6 +1347,245 @@ function SystemSection() {
         ))}
       </dl>
     </Section>
+  );
+}
+
+/** Repères d'une adresse, avec la forme qu'ils prennent. */
+const SITE_MARKERS: Array<[string, string]> = [
+  ['{tmdb}', 'identifiant TMDB'],
+  ['{imdb}', 'identifiant IMDb (tt…)'],
+  ['{titre}', 'titre'],
+  ['{titre_original}', 'titre original'],
+  ['{slug}', 'titre en adresse : « l-ete-85 »'],
+  ['{slug_original}', 'titre original en adresse'],
+  ['{annee}', 'année'],
+  ['{saison}', 'numéro de saison'],
+  ['{episode}', 'numéro d’épisode'],
+  ['{saison2}', 'saison sur deux chiffres : « 02 »'],
+  ['{episode2}', 'épisode sur deux chiffres'],
+];
+
+/**
+ * Sites de streaming : une adresse pour les films, une pour les séries (épisode, série ou
+ * recherche). Chaque site devient un onglet de « Télécharger » sur la fiche des titres.
+ */
+function StreamingSitesGroup({
+  sites,
+  onChange,
+}: {
+  sites: StreamingSite[];
+  onChange: (sites: StreamingSite[]) => void;
+}) {
+  const [name, setName] = useState('');
+  const [movieUrl, setMovieUrl] = useState('');
+  const [seriesUrl, setSeriesUrl] = useState('');
+  const update = (index: number, patch: Partial<StreamingSite>) =>
+    onChange(sites.map((site, i) => (i === index ? { ...site, ...patch } : site)));
+  const validUrl = (value: string) => !value.trim() || /^https?:\/\//i.test(value.trim());
+  const canAdd =
+    name.trim() &&
+    (movieUrl.trim() || seriesUrl.trim()) &&
+    validUrl(movieUrl) &&
+    validUrl(seriesUrl);
+  return (
+    <Group
+      id="streaming"
+      title="Sites"
+      badge={
+        <Badge tone={sites.length > 0 ? 'success' : 'info'}>
+          {sites.length > 0 ? plural(sites.length, 'site') : 'Aucun'}
+        </Badge>
+      }
+      description={
+        <>
+          Donnez l’adresse d’un film et celle d’un épisode, avec des repères à la place de ce qui
+          change. Un site qui suit les identifiants TMDB :{' '}
+          <code>{'https://site/embed/movie/{tmdb}'}</code> et{' '}
+          <code>{'https://site/embed/tv/{tmdb}/{saison}/{episode}'}</code>. Un site avec une
+          recherche : <code>{'https://site/?s={titre}'}</code> — Lumière suit alors le lien du
+          titre, puis celui de la saison et de l’épisode. Laissez une adresse vide si le site ne
+          propose pas ce type de titre.
+        </>
+      }
+    >
+      {sites.length > 0 && (
+        <ul className="flex flex-col gap-2" aria-label="Sites de streaming">
+          {sites.map((site, index) => (
+            <StreamingSiteRow
+              key={site.id}
+              site={site}
+              onChange={(patch) => update(index, patch)}
+              onRemove={() => onChange(sites.filter((_, i) => i !== index))}
+            />
+          ))}
+        </ul>
+      )}
+      <form
+        className="flex flex-col gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!canAdd) return;
+          onChange([
+            ...sites,
+            {
+              id: newSourceId(),
+              name: name.trim(),
+              movieUrl: movieUrl.trim(),
+              seriesUrl: seriesUrl.trim(),
+            },
+          ]);
+          setName('');
+          setMovieUrl('');
+          setSeriesUrl('');
+        }}
+      >
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Nom du site"
+            aria-label="Nom du site de streaming à ajouter"
+            className="sm:w-40"
+          />
+          <Input
+            value={movieUrl}
+            onChange={(event) => setMovieUrl(event.target.value)}
+            placeholder="Films : https://…/film/{tmdb}"
+            aria-label="Adresse des films"
+            spellCheck={false}
+            className="min-w-0 flex-1 font-mono text-xs"
+          />
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Input
+            value={seriesUrl}
+            onChange={(event) => setSeriesUrl(event.target.value)}
+            placeholder="Séries : https://…/serie/{tmdb}/{saison}/{episode}"
+            aria-label="Adresse des séries"
+            spellCheck={false}
+            className="min-w-0 flex-1 font-mono text-xs"
+          />
+          <Button
+            type="submit"
+            variant="glass"
+            className="h-11"
+            icon={<Plus className="size-4" />}
+            disabled={!canAdd}
+          >
+            Ajouter
+          </Button>
+        </div>
+      </form>
+      <details className="text-xs text-zinc-400">
+        <summary className="cursor-pointer font-medium text-zinc-300">Repères disponibles</summary>
+        <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+          {SITE_MARKERS.map(([marker, label]) => (
+            <li key={marker}>
+              <code className="text-zinc-200">{marker}</code> : {label}
+            </li>
+          ))}
+        </ul>
+      </details>
+      <p className="text-xs leading-relaxed text-zinc-400">
+        Les sites protégés par une vérification anti-robot ne peuvent pas être lus par Lumière, ni
+        ceux dont le lecteur se charge seulement après un clic. Les flux HLS se téléchargent en MP4
+        avec ffmpeg ; une pause les fait repartir du début.
+      </p>
+    </Group>
+  );
+}
+
+function StreamingSiteRow({
+  site,
+  onChange,
+  onRemove,
+}: {
+  site: StreamingSite;
+  onChange: (patch: Partial<StreamingSite>) => void;
+  onRemove: () => void;
+}) {
+  const test = useTestStreamingSite();
+  const result = test.data;
+  return (
+    <li className="flex flex-col gap-2 rounded-[0.85rem] bg-white/[0.05] px-3 py-2.5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <Input
+          value={site.name}
+          onChange={(event) => onChange({ name: event.target.value })}
+          aria-label="Nom du site"
+          className="sm:w-40"
+        />
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <Input
+            value={site.movieUrl}
+            onChange={(event) => onChange({ movieUrl: event.target.value })}
+            placeholder="Films : aucune adresse"
+            aria-label={`Adresse des films sur ${site.name}`}
+            spellCheck={false}
+            className="font-mono text-xs"
+          />
+          <Input
+            value={site.seriesUrl}
+            onChange={(event) => onChange({ seriesUrl: event.target.value })}
+            placeholder="Séries : aucune adresse"
+            aria-label={`Adresse des séries sur ${site.name}`}
+            spellCheck={false}
+            className="font-mono text-xs"
+          />
+        </div>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <Button
+            size="sm"
+            variant="ghost"
+            loading={test.isPending}
+            onClick={() => test.mutate(site)}
+            icon={<Server className="size-4" />}
+            title="Cherche les flux du titre le plus populaire du catalogue"
+          >
+            <span className="hidden sm:inline">Tester</span>
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={`Retirer ${site.name}`}
+            onClick={onRemove}
+            icon={<Trash2 className="size-4" />}
+          />
+        </div>
+      </div>
+      {result && (
+        <span
+          className={cn(
+            'flex min-w-0 items-start gap-1.5 text-xs',
+            result.ok ? 'text-emerald-300' : 'text-red-300',
+          )}
+        >
+          {result.ok ? (
+            <CheckCircle2 className="size-4 shrink-0" />
+          ) : (
+            <XCircle className="size-4 shrink-0" />
+          )}
+          <span>
+            {result.message}
+            {result.pageUrl && (
+              <>
+                {' '}
+                <a
+                  href={result.pageUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-0.5 font-medium underline underline-offset-2"
+                >
+                  Page ouverte
+                  <ExternalLink className="size-3" />
+                </a>
+              </>
+            )}
+          </span>
+        </span>
+      )}
+      {test.isError && <p className="text-xs text-red-300">{errorMessage(test.error)}</p>}
+    </li>
   );
 }
 

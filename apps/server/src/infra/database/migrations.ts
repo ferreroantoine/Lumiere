@@ -259,4 +259,26 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_archive_entries_archive ON archive_entries (archive_path);
     `,
   },
+  {
+    id: 11,
+    name: 'sites-de-streaming',
+    sql: /* sql */ `
+      -- Flux trouvés sur les sites de streaming : leur chemin dans Lumière
+      -- (/@site/<site>/<format>/<type>/<tmdb>/…) renvoie ici au lien actuel du flux, à la page
+      -- du lecteur (Referer attendu par l'hébergeur) et au titre cherché, pour redemander le
+      -- lien au site quand il expire.
+      CREATE TABLE site_streams (
+        path        TEXT PRIMARY KEY,
+        site_id     TEXT NOT NULL,
+        url         TEXT NOT NULL,
+        referer     TEXT,
+        format      TEXT NOT NULL,
+        size        INTEGER,
+        duration    REAL,
+        label       TEXT NOT NULL,
+        target      TEXT NOT NULL,
+        updated_at  INTEGER NOT NULL
+      );
+    `,
+  },
 ];

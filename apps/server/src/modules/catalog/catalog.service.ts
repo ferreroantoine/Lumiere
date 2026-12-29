@@ -37,7 +37,7 @@ import type { CatalogSectionsRepository, TitleRow, TitlesRepository } from './ti
 const KINDS: TitleKind[] = ['movie', 'series'];
 
 /** Fichier à présenter : proposé par une extension, ou copie déjà connue. */
-interface FileEntry {
+export interface FileEntry {
   name: string;
   path: string;
   size: number | null;
@@ -457,7 +457,7 @@ function remoteCopy(path: string): TitleCopy {
   };
 }
 
-function toRemoteFile(
+export function toRemoteFile(
   entry: FileEntry,
   availability: MediaAvailability | undefined,
   ref?: EpisodeRef,

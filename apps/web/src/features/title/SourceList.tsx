@@ -5,6 +5,7 @@ import type {
   CustomSource,
   LoadixRelease,
   SeasonEntry,
+  StreamingSite,
   TitleDetails,
 } from '@lumiere/shared';
 import { errorMessage } from '../../api/client';
@@ -13,6 +14,8 @@ import {
   useDownloadC411,
   useLoadixReleases,
   useMovieVersions,
+  useMovieSiteStreams,
+  useRefreshSiteStreams,
 } from '../../api/queries';
 import { ReleaseBadges } from '../../components/media/ReleaseBadges';
 import { Badge } from '../../components/ui/Badge';
@@ -23,6 +26,7 @@ import { customSourceUrl, isLoadixSource } from '../onefichier/links';
 import { openSourceSearch } from '../onefichier/open-dialog';
 import { rememberPendingTitle } from '../onefichier/pending-title';
 import { DownloadState, PlayButton } from './FileActions';
+import { SiteLinks } from './StreamingSitePanel';
 
 /** Une ligne de la liste, quelle que soit la source. */
 interface Row {
@@ -42,6 +46,8 @@ interface Props {
   stremio: boolean;
   c411: boolean;
   sites: CustomSource[];
+  /** Sites de streaming à interroger (films seulement). */
+  streaming: StreamingSite[];
 }
 
 function loadixScope(release: LoadixRelease): string | null {
@@ -85,7 +91,7 @@ function rank(resolution: string | null): number {
  * Toutes les sources dans une seule liste, la meilleure qualité d'abord ; chaque ligne commence
  * par sa provenance. Monté seulement à la demande : les sources ne sont interrogées qu'alors.
  */
-export function SourceList({ title, season, stremio, c411, sites }: Props) {
+export function SourceList({ title, season, stremio, c411, sites, streaming }: Props) {
   const seasonNumber = title.kind === 'series' ? (season?.number ?? null) : null;
   const loadix = sites.find(isLoadixSource);
   const c411Query = useC411Releases(title.id, seasonNumber, c411);
@@ -93,6 +99,8 @@ export function SourceList({ title, season, stremio, c411, sites }: Props) {
   // Pour une série, les extensions répondent épisode par épisode (sous la liste).
   const movieStremio = stremio && title.kind === 'movie';
   const stremioQuery = useMovieVersions(title.id, movieStremio);
+  const streamingQueries = useMovieSiteStreams(title.id, streaming);
+  const refresh = useRefreshSiteStreams();
   const download = useDownloadC411();
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [added, setAdded] = useState<Set<string>>(() => new Set());
@@ -195,6 +203,31 @@ export function SourceList({ title, season, stremio, c411, sites }: Props) {
     });
   }
 
+  streaming.forEach((site, index) => {
+    for (const file of streamingQueries[index]?.data?.files ?? []) {
+      rows.push({
+        key: `streaming:${site.id}:${file.path}`,
+        source: site.name,
+        resolution: file.release.resolution,
+        size: file.size,
+        badges: <ReleaseBadges release={file.release} compact />,
+        name: file.name,
+        meta: (
+          <>
+            {file.size !== null && <span>{formatBytes(file.size)}</span>}
+            {file.label && <span>{file.label}</span>}
+          </>
+        ),
+        action: (
+          <>
+            <DownloadState file={file} titleId={title.id} />
+            <PlayButton file={file} label="Regarder" />
+          </>
+        ),
+      });
+    }
+  });
+
   if (loadix) {
     for (const release of loadixQuery.data?.releases ?? []) {
       const scope = loadixScope(release);
@@ -268,12 +301,19 @@ export function SourceList({ title, season, stremio, c411, sites }: Props) {
     c411 && c411Query.isPending ? 'C411' : null,
     movieStremio && stremioQuery.isPending ? 'Stremio' : null,
     loadix && loadixQuery.isPending ? loadix.name : null,
+    ...streaming.map((site, index) => (streamingQueries[index]?.isPending ? site.name : null)),
   ].filter(Boolean);
   const problems = [
     c411Query.isError ? `C411 : ${errorMessage(c411Query.error)}` : null,
     stremioQuery.isError ? `Stremio : ${errorMessage(stremioQuery.error)}` : null,
     stremioQuery.data?.notice ? `Stremio : ${stremioQuery.data.notice}` : null,
     loadix && loadixQuery.isError ? `${loadix.name} : ${errorMessage(loadixQuery.error)}` : null,
+    ...streaming.map((site, index) => {
+      const query = streamingQueries[index];
+      if (query?.isError) return `${site.name} : ${errorMessage(query.error)}`;
+      if (query?.data?.notice) return `${site.name} : ${query.data.notice}`;
+      return null;
+    }),
   ].filter((problem): problem is string => problem !== null);
 
   return (
@@ -319,6 +359,21 @@ export function SourceList({ title, season, stremio, c411, sites }: Props) {
           </li>
         ))}
       </ul>
+      {streaming.map((site, index) => {
+        const data = streamingQueries[index]?.data;
+        if (!data) return null;
+        return (
+          <SiteLinks
+            key={site.id}
+            site={site}
+            pageUrl={data.pageUrl}
+            refreshing={refresh.isPending && refresh.variables?.siteId === site.id}
+            onRefresh={() =>
+              refresh.mutate({ titleId: title.id, siteId: site.id, season: null, episode: null })
+            }
+          />
+        );
+      })}
     </div>
   );
 }

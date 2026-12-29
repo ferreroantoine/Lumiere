@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import type { AppSettings, CustomSource, SettingsResponse, SettingsUpdate } from '@lumiere/shared';
+import type {
+  AppSettings,
+  CustomSource,
+  SettingsResponse,
+  SettingsUpdate,
+  StreamingSite,
+} from '@lumiere/shared';
 import type { AppConfig } from '../../config/env';
 import { BadRequestError, errorMessage } from '../../core/errors';
 import { assertWritableDir } from '../../core/fs';
@@ -30,6 +36,7 @@ export function defaultSettings(config: AppConfig): AppSettings {
     qbittorrentLibraryPath: '',
     openSubtitlesUsername: '',
     customSources: [],
+    streamingSites: [],
     catalogRefreshHours: 12,
     catalogSize: 5000,
     transcodePreset: 'balanced',
@@ -69,6 +76,45 @@ export function normalizeCustomSources(sources: CustomSource[]): CustomSource[] 
     if (!id || ids.has(id)) id = randomUUID();
     ids.add(id);
     return { id, name, searchUrl, host: source.host };
+  });
+}
+
+/** Adresse d'un site (repères compris) : vide, ou web (http ou https). */
+function checkSiteUrl(name: string, value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  let url: URL;
+  try {
+    url = new URL(trimmed.replace(/\{[a-z_0-9]+\}/g, 'x'));
+  } catch {
+    throw new BadRequestError(`Adresse invalide pour le site « ${name} » : ${trimmed}`);
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new BadRequestError(`Le site « ${name} » doit avoir une adresse http(s).`);
+  }
+  return trimmed;
+}
+
+/**
+ * Sites de streaming : nom obligatoire, au moins une adresse (films ou séries), identifiant
+ * unique (gardé : il fait partie du chemin des flux déjà téléchargés).
+ */
+export function normalizeStreamingSites(sites: StreamingSite[]): StreamingSite[] {
+  const ids = new Set<string>();
+  return sites.map((site) => {
+    const name = site.name.trim();
+    if (!name) throw new BadRequestError('Donnez un nom à chaque site de streaming.');
+    const movieUrl = checkSiteUrl(name, site.movieUrl);
+    const seriesUrl = checkSiteUrl(name, site.seriesUrl);
+    if (!movieUrl && !seriesUrl) {
+      throw new BadRequestError(
+        `Le site « ${name} » n’a ni adresse de films ni adresse de séries.`,
+      );
+    }
+    let id = site.id.trim().replace(/[^a-z0-9_-]/gi, '');
+    if (!id || ids.has(id)) id = randomUUID().slice(0, 8);
+    ids.add(id);
+    return { id, name, movieUrl, seriesUrl };
   });
 }
 
@@ -199,6 +245,8 @@ export class SettingsService {
       next.subtitleAddonUrls = normalizeAddonUrls(patch.subtitleAddonUrls);
     if (patch.customSources !== undefined)
       next.customSources = normalizeCustomSources(patch.customSources);
+    if (patch.streamingSites !== undefined)
+      next.streamingSites = normalizeStreamingSites(patch.streamingSites);
     if (patch.openSubtitlesUsername !== undefined)
       next.openSubtitlesUsername = patch.openSubtitlesUsername.trim();
     if (patch.qbittorrentUrl !== undefined)

@@ -77,6 +77,8 @@ export function normalizeAudioCodec(codec: string | null): string | null {
 }
 
 export function containerOf(formatName: string, extension: string): string {
+  // Flux HLS : toujours remultiplexé par ffmpeg (le navigateur ne lit pas la playlist).
+  if (formatName.includes('hls')) return 'hls';
   if (formatName.includes('mp4') || formatName.includes('mov')) return 'mp4';
   if (formatName.includes('matroska') || formatName.includes('webm'))
     return extension === 'webm' ? 'webm' : 'mkv';

@@ -32,6 +32,11 @@ const EnvSchema = z.object({
   // loadix.fun : son API publique (liste des versions) et son site (pages des titres).
   LOADIX_API_URL: z.url().default('https://api.loadix.fun'),
   LOADIX_SITE_URL: z.url().default('https://loadix.fun'),
+  // Sites de streaming : flux plus courts ou plus petits ignorés (bandes-annonces, publicités).
+  SITE_MIN_DURATION_SECONDS: z.coerce.number().int().min(0).default(240),
+  SITE_MIN_FILE_MB: z.coerce.number().min(0).default(20),
+  /** Chromium pour les lecteurs en JavaScript : chemin, `off`, ou vide (recherche auto). */
+  CHROMIUM_PATH: z.string().trim().optional(),
   // c411 : clé d'API Torznab du compte (source désactivée sans clé) et adresse de l'API.
   C411_API_KEY: optionalString,
   C411_API_URL: z.url().default('https://c411.org/api/torznab'),
@@ -78,6 +83,14 @@ export interface AppConfig {
   loadix: {
     apiBaseUrl: string;
     siteUrl: string;
+  };
+  sites: {
+    /** Flux HLS plus courts ignorés (secondes). */
+    minDurationSeconds: number;
+    /** Fichiers vidéo plus petits ignorés (octets). */
+    minFileBytes: number;
+    /** Chromium (chemin, `off`), null : recherche aux emplacements habituels. */
+    chromiumPath: string | null;
   };
   c411: {
     envApiKey: string | null;
@@ -176,6 +189,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     loadix: {
       apiBaseUrl: e.LOADIX_API_URL.replace(/\/+$/, ''),
       siteUrl: e.LOADIX_SITE_URL.replace(/\/+$/, ''),
+    },
+    sites: {
+      minDurationSeconds: e.SITE_MIN_DURATION_SECONDS,
+      minFileBytes: Math.round(e.SITE_MIN_FILE_MB * 1024 * 1024),
+      chromiumPath: e.CHROMIUM_PATH || null,
     },
     c411: {
       envApiKey: e.C411_API_KEY ?? null,

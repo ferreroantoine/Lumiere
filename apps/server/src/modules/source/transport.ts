@@ -19,6 +19,8 @@ export interface SourceRequest {
   method?: 'GET' | 'HEAD';
   range?: string;
   signal?: AbortSignal;
+  /** En-têtes supplémentaires (Referer d'une page de site…). */
+  headers?: Record<string, string>;
 }
 
 /** Sous-ensemble de `Response` commun à `fetch` et à `impit`. */
@@ -101,7 +103,7 @@ export class BrowserTransport implements Transport {
   }
 
   fetch(url: string, request: SourceRequest): Promise<SourceResponse> {
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { ...request.headers };
     if (request.kind === 'file') {
       headers.accept = '*/*';
       headers['accept-encoding'] = 'identity';

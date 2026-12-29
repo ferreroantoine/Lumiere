@@ -13,6 +13,8 @@ import type { AppConfig } from '../../config/env';
 export class SourceRelay {
   private readonly token = randomBytes(24).toString('hex');
   private origin: string;
+  /** Adresse d'entrée d'un flux HLS (relais des playlists, voir sites/hls-relay.ts). */
+  private hlsEntry: ((remotePath: string) => string | null) | null = null;
 
   constructor(config: Pick<AppConfig, 'host' | 'port'>) {
     this.origin = `http://${loopbackHost(config.host)}:${config.port}`;
@@ -24,7 +26,19 @@ export class SourceRelay {
     this.origin = `http://${loopbackHost(address.address)}:${address.port}`;
   }
 
+  /** Branche le relais HLS : ses flux sont lus par leur playlist, pas par plages d'octets. */
+  useHls(entry: (remotePath: string) => string | null): void {
+    this.hlsEntry = entry;
+  }
+
+  /** Adresse d'une ressource du relais HLS (jeton dans le chemin, sans paramètre). */
+  hlsUrl(file: string): string {
+    return `${this.origin}/api/internal/hls/${this.token}/${file}`;
+  }
+
   urlFor(remotePath: string): string {
+    const hls = this.hlsEntry?.(remotePath);
+    if (hls) return hls;
     const query = new URLSearchParams({ path: remotePath, token: this.token });
     return `${this.origin}/api/internal/source?${query.toString()}`;
   }

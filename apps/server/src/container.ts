@@ -37,6 +37,11 @@ import { LoadixClient } from './modules/source/loadix/loadix.client';
 import { OneFichierFiles } from './modules/source/onefichier/onefichier-files';
 import { OneFichierClient } from './modules/source/onefichier/onefichier.client';
 import { SourceRelay } from './modules/source/source-relay';
+import { HeadlessBrowser, findChromium } from './modules/source/sites/headless-browser';
+import { HlsRelay } from './modules/source/sites/hls-relay';
+import { isHlsSitePath } from './modules/source/sites/site-path';
+import { SiteStreams } from './modules/source/sites/site-streams';
+import { HlsDownloader } from './modules/downloads/hls-download';
 import { StremioAddons } from './modules/source/stremio/stremio-addon';
 import { virtualFolder } from './modules/source/stremio/virtual-path';
 
@@ -58,6 +63,8 @@ export interface Container {
   archives: ArchiveEntries;
   linkImports: LinkImports;
   relay: SourceRelay;
+  siteStreams: SiteStreams;
+  hlsRelay: HlsRelay;
   titles: TitlesRepository;
   availability: AvailabilityService;
   tmdb: TmdbClient;
@@ -115,11 +122,24 @@ export function createContainer(config: AppConfig, logger: Logger): Container {
     },
   );
   const archives = new ArchiveEntries(db, logger.child({ module: 'archives' }));
+  const chromium = findChromium(config.sites.chromiumPath);
+  if (chromium)
+    logger.info({ chromium }, 'Navigateur sans interface disponible (sites de streaming)');
+  const siteStreams = new SiteStreams(db, settings, kvCache, logger.child({ module: 'sites' }), {
+    minDurationSeconds: config.sites.minDurationSeconds,
+    minFileBytes: config.sites.minFileBytes,
+    sniffPage: chromium
+      ? new HeadlessBrowser(chromium, logger.child({ module: 'chromium' })).sniff
+      : null,
+  });
   const source = new SourceClient(addons, logger.child({ module: 'source' }), {
     oneFichier: oneFichierFiles,
     archives,
+    sites: siteStreams,
   });
   const relay = new SourceRelay(config);
+  const hlsRelay = new HlsRelay(relay, siteStreams, logger.child({ module: 'hls' }));
+  relay.useHls((remotePath) => (isHlsSitePath(remotePath) ? hlsRelay.entryUrl(remotePath) : null));
   const availability = new AvailabilityService(db);
   const tmdb = new TmdbClient(() => settings.getTmdbApiKey(), config.tmdb.apiBaseUrl);
   const metadata = new MetadataService(
@@ -162,6 +182,12 @@ export function createContainer(config: AppConfig, logger: Logger): Container {
     settings,
     events,
     logger.child({ module: 'downloads' }),
+    new HlsDownloader({
+      ffmpegPath: config.ffmpegPath,
+      relay,
+      userAgent: source.userAgent,
+      duration: (remotePath) => siteStreams.duration(remotePath),
+    }),
     { engine: torrents, storeDir: path.join(config.dataDir, 'torrents') },
   );
   const linkImports = new LinkImports(oneFichierFiles, archives, source, downloads);
@@ -227,6 +253,8 @@ export function createContainer(config: AppConfig, logger: Logger): Container {
     archives,
     linkImports,
     relay,
+    siteStreams,
+    hlsRelay,
     titles,
     availability,
     tmdb,
