@@ -174,7 +174,7 @@ compte c411 et sa **clé d'API Torznab** (votre profil sur c411.org) :
 **Paramètres → Sources → Torrents (c411)**, puis **Tester la clé**. Sans clé, la source reste
 désactivée (aucune requête n'est envoyée à c411).
 
-Une fois la clé enregistrée, **Télécharger** propose un onglet **C411** : releases du film (ou de
+Une fois la clé enregistrée, **Télécharger** propose ses versions c411 dans la liste ouverte par **Chercher les sources** : releases du film (ou de
 la saison choisie, saison complète d'abord), avec qualité, langues, codecs, taille et seeders.
 Saison, épisode ou intégrale sont déduits du nom de la release.
 
@@ -224,7 +224,7 @@ demo` limite les connexions simultanées à un même fichier, comme un hébergeu
 éprouver les positionnements du lecteur). Un faux 1fichier (compte premium, clé `demo`) et un
 faux site de liens (avec des saisons complètes en .zip) servent les sites : ajoutez le site
 `http://127.0.0.1:8585/site-demo/?q={titre}`. Un faux Torznab de c411 (clé `demo`) alimente
-l'onglet **C411** des fiches avec des releases fictives, et un faux qBittorrent les « télécharge »
+les lignes **C411** des fiches avec des releases fictives, et un faux qBittorrent les « télécharge »
 (une vidéo de démonstration recopiée peu à peu).
 
 ---
@@ -255,7 +255,7 @@ placées dans un fichier `.env` à la racine du dépôt (copiez [`.env.example`]
 | `SUBTITLE_ADDON_URLS`                | `https://opensubtitles-v3.strem.io/manifest.json` | Extensions Stremio de sous-titres, séparées par des virgules (vide : aucune).                                                                              |
 | `OPENSUBTITLES_API_KEY`              | —                                                 | Clé d'API OpenSubtitles.com (sous-titres faits pour le fichier exact).                                                                                     |
 | `ONEFICHIER_API_KEY`                 | —                                                 | Clé d'API d'un compte 1fichier premium (liens des sources personnalisées).                                                                                 |
-| `C411_API_KEY`                       | —                                                 | Clé d'API Torznab d'un compte c411 : active l'onglet C411 des fiches (sans clé, source désactivée).                                                        |
+| `C411_API_KEY`                       | —                                                 | Clé d'API Torznab d'un compte c411 : ajoute c411 à la liste des sources des fiches (sans clé, source désactivée).                                                        |
 | `C411_API_URL`                       | `https://c411.org/api/torznab`                    | Adresse de l'API Torznab de c411.                                                                                                                          |
 | `QBITTORRENT_URL`                    | —                                                 | qBittorrent externe (interface web) ; vide : celui que Lumière lance (aussi dans Paramètres).                                                              |
 | `QBITTORRENT_USERNAME` / `_PASSWORD` | —                                                 | Identifiants de ce qBittorrent externe.                                                                                                                    |

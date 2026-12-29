@@ -122,24 +122,26 @@ export function useMovieVersions(titleId: number, enabled: boolean) {
 }
 
 /** Versions 1fichier d'un titre sur loadix.fun (d'une saison pour une série). */
-export function useLoadixReleases(titleId: number, season: number | null) {
+export function useLoadixReleases(titleId: number, season: number | null, enabled = true) {
   return useQuery({
     queryKey: ['title', titleId, 'loadix', season] as const,
     queryFn: () =>
       api<LoadixReleases>(`/titles/${titleId}/loadix`, { query: { season: season ?? undefined } }),
     staleTime: 10 * 60_000,
     retry: false,
+    enabled,
   });
 }
 
 /** Releases d'un titre sur c411 (d'une saison pour une série), via l'API Torznab du serveur. */
-export function useC411Releases(titleId: number, season: number | null) {
+export function useC411Releases(titleId: number, season: number | null, enabled = true) {
   return useQuery({
     queryKey: ['title', titleId, 'c411', season] as const,
     queryFn: () =>
       api<C411Releases>(`/titles/${titleId}/c411`, { query: { season: season ?? undefined } }),
     staleTime: 10 * 60_000,
     retry: false,
+    enabled,
   });
 }
 
