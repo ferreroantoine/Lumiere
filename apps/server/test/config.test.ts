@@ -26,6 +26,19 @@ describe('configuration', () => {
     expect(config.tmdb.envApiKey).toBeNull();
   });
 
+  it('c411 : source sans clé par défaut, adresse de l’API configurable', () => {
+    expect(loadConfig({}).c411).toEqual({
+      envApiKey: null,
+      apiUrl: 'https://c411.org/api/torznab',
+    });
+    expect(
+      loadConfig({ C411_API_KEY: 'cle', C411_API_URL: 'https://exemple.test/torznab/' }).c411,
+    ).toEqual({
+      envApiKey: 'cle',
+      apiUrl: 'https://exemple.test/torznab',
+    });
+  });
+
   it('résout les chemins relatifs depuis le dossier de lancement', () => {
     const dir = tempDir();
     const config = loadConfig({

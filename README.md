@@ -138,7 +138,8 @@ télécharger dans la bibliothèque.
 2. **Tester** cherche les flux du titre le plus populaire du catalogue et indique combien ont été
    trouvés (avec un lien vers la page ouverte).
 
-Chaque site devient un onglet de **Télécharger** sur la fiche. Les flux sont vérifiés un par un
+Sur la fiche, les flux d'un film rejoignent la liste de **Télécharger** ; une série a ses boutons
+de saison pour chaque site. Les flux sont vérifiés un par un
 (format, qualité, taille ou durée) ; les fichiers de moins de 20 Mo et les flux HLS de moins de
 4 minutes (bandes-annonces, publicités) sont ignorés. Le lien d'un flux est redemandé au site
 quand il expire. Les flux HLS passent par **ffmpeg** : lus en remultiplexage et téléchargés en
@@ -176,14 +177,16 @@ du serveur DNS → Manuel, `1.1.1.1` et `1.0.0.1` en « Chiffré uniquement (DNS
 
 - **Sur le disque** : ce que vous avez déjà (téléchargé, en cours, ou déposé dans la
   bibliothèque), avec **Lecture**. Aucune source n'est interrogée à l'ouverture de la fiche.
-- **Télécharger** (le film, ou la saison choisie pour une série) : choisissez la source.
-  - **Extensions Stremio** : « Meilleure version » ou « Choisir une version » pour un film ;
-    « Toute la saison » ou « Épisode par épisode » pour une série (aussi pour regarder en
-    streaming).
-  - **Un site de streaming** : pour un film, Lumière lit sa page et liste les flux trouvés
-    (hébergeur, MP4 ou HLS, qualité, durée) avec **Regarder** et **Télécharger** ; **Chercher à
-    nouveau** relit la page. Pour une série : **Toute la saison** (le meilleur flux de chaque
-    épisode manquant, cherché épisode par épisode) ou **Épisode par épisode**.
+- **Télécharger** (le film, ou la saison choisie pour une série) : **Chercher les sources**
+  réunit leurs versions dans une seule liste, la meilleure qualité d'abord, chaque ligne
+  commençant par sa provenance. Rien n'est demandé aux sources avant.
+  - **Extensions Stremio** : « Meilleure version » pour un film ; « Toute la saison » ou
+    « Épisode par épisode » pour une série (aussi pour regarder en streaming).
+  - **c411** : ses releases, avec seeders et **Télécharger**.
+  - **Un site de streaming** : pour un film, les flux trouvés (MP4 ou HLS, qualité) avec
+    **Regarder** et **Télécharger** ; **Chercher à nouveau** relit la page. Pour une série, ses
+    boutons **Toute la saison** (le meilleur flux de chaque épisode manquant) et **Épisode par
+    épisode**.
   - **loadix.fun** : ses versions 1fichier du film (ou de la saison : saisons complètes
     d'abord) s'affichent avec leur qualité, langue et taille. **Révéler sur loadix.fun** ouvre
     la page du titre sur la version choisie ; cliquez sur « Révéler » (compte loadix,
@@ -205,6 +208,39 @@ parallèle, reprise. Une **saison complète en archive .zip** est rangée épiso
 
 Les archives RAR ou 7z sont téléchargées telles quelles. Un lien se colle aussi depuis
 **Téléchargements → Lien 1fichier**, ou n'importe où dans Lumière.
+
+### 7. Torrents c411 (facultatif)
+
+Lumière peut lister les releases du tracker privé **c411** sur la fiche d'un titre. Il faut un
+compte c411 et sa **clé d'API Torznab** (votre profil sur c411.org) :
+**Paramètres → Sources → Torrents (c411)**, puis **Tester la clé**. Sans clé, la source reste
+désactivée (aucune requête n'est envoyée à c411).
+
+Une fois la clé enregistrée, **Télécharger** propose ses versions c411 dans la liste ouverte par **Chercher les sources** : releases du film (ou de
+la saison choisie, saison complète d'abord), avec qualité, langues, codecs, taille et seeders.
+Saison, épisode ou intégrale sont déduits du nom de la release.
+
+**Télécharger** sur une release fait tout depuis Lumière, sans passer par le site : le serveur
+récupère le `.torrent` par l'API (avec votre clé), le confie à **qBittorrent**, suit
+l'avancement dans **Téléchargements** (pause, reprise, annulation) et range les vidéos dans la
+bibliothèque (`Films/<Titre (Année)>/`, `Séries/<Série>/Saison 02/` : un élément par
+épisode d'une saison complète). Les fichiers en cours attendent dans
+`<bibliothèque>/.torrents-en-cours`. Une fois terminés, ils restent partagés par qBittorrent
+(ratio du tracker) ; supprimer le téléchargement avec ses fichiers retire aussi le torrent.
+
+- **Avec Docker** : qBittorrent (`qbittorrent-nox`) est inclus dans l'image. Lumière le lance
+  lui-même au premier téléchargement, avec son propre profil dans `data/qbittorrent` et une
+  interface réservée à la machine : rien à régler. Ouvrez le port **6881** (TCP et UDP) sur la
+  box vers la machine pour mieux partager.
+- **Sans Docker**, ou pour utiliser votre propre qBittorrent : activez son interface web
+  (Outils → Options → Interface web), puis indiquez son adresse, son identifiant et son mot de
+  passe dans **Paramètres → Sources → Moteur torrent**, et **Tester la connexion**. Depuis le
+  conteneur Docker, le qBittorrent du PC s'atteint par `http://host.docker.internal:8080` ;
+  indiquez alors aussi le **dossier de la bibliothèque vu par qBittorrent** (par exemple
+  `C:\Users\vous\Lumiere\media`), Lumière traduisant les chemins.
+
+La clé reste sur le serveur : les liens `.torrent` de c411 l'embarquent et ne sont jamais
+envoyés à l'interface, qui ne reçoit que l'empreinte, la taille et les seeders.
 
 ### Avec Docker
 
@@ -229,7 +265,9 @@ sur <http://localhost:8484> avec une base dédiée (`data/demo`). `DEMO_MAX_CONN
 demo` limite les connexions simultanées à un même fichier, comme un hébergeur strict (pour
 éprouver les positionnements du lecteur). Un faux 1fichier (compte premium, clé `demo`) et un
 faux site de liens (avec des saisons complètes en .zip) servent les sites : ajoutez le site
-`http://127.0.0.1:8585/site-demo/?q={titre}`.
+`http://127.0.0.1:8585/site-demo/?q={titre}`. Un faux Torznab de c411 (clé `demo`) alimente
+les lignes **C411** des fiches avec des releases fictives, et un faux qBittorrent les « télécharge »
+(une vidéo de démonstration recopiée peu à peu).
 
 ---
 
@@ -248,22 +286,29 @@ La plupart des réglages se font dans l'interface (**Paramètres**), rangés en 
 Les variables d'environnement définissent les valeurs de départ. Elles peuvent aussi être
 placées dans un fichier `.env` à la racine du dépôt (copiez [`.env.example`](.env.example)) :
 
-| Variable                       | Défaut                                            | Rôle                                                                                                                                                       |
-| ------------------------------ | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HOST`                         | `127.0.0.1`                                       | Interface réseau. `0.0.0.0` pour accéder à Lumière depuis la TV, le téléphone…                                                                             |
-| `PORT`                         | `8484`                                            | Port HTTP.                                                                                                                                                 |
-| `DATA_DIR`                     | `./data`                                          | Base de données, caches (affiches, sous-titres).                                                                                                           |
-| `MEDIA_DIR`                    | `<DATA_DIR>/media`                                | Dossier des téléchargements (modifiable dans l'interface).                                                                                                 |
-| `TMDB_API_KEY`                 | —                                                 | Clé TMDB (v3) ou jeton d'accès (v4) : indispensable, le catalogue en vient.                                                                                |
-| `STREMIO_ADDON_URLS`           | `https://st.111477.xyz/manifest.json`             | Extensions Stremio qui fournissent les fichiers, par ordre de préférence, séparées par des virgules (`STREMIO_ADDON_URL` : ancien nom, une seule adresse). |
-| `SUBTITLE_ADDON_URLS`          | `https://opensubtitles-v3.strem.io/manifest.json` | Extensions Stremio de sous-titres, séparées par des virgules (vide : aucune).                                                                              |
-| `OPENSUBTITLES_API_KEY`        | —                                                 | Clé d'API OpenSubtitles.com (sous-titres faits pour le fichier exact).                                                                                     |
-| `ONEFICHIER_API_KEY`           | —                                                 | Clé d'API d'un compte 1fichier premium (liens des sources personnalisées).                                                                                 |
-| `SITE_MIN_DURATION_SECONDS`    | `240`                                             | Sites de streaming : flux HLS plus courts ignorés (bandes-annonces, publicités).                                                                           |
-| `SITE_MIN_FILE_MB`             | `20`                                              | Sites de streaming : fichiers vidéo plus petits ignorés.                                                                                                   |
-| `CHROMIUM_PATH`                | auto                                              | Sites de streaming : Chromium pour les lecteurs en JavaScript (`off` pour s'en passer). `/usr/bin/chromium` dans l'image Docker.                           |
-| `FFMPEG_PATH` / `FFPROBE_PATH` | `ffmpeg` / `ffprobe`                              | Chemins des binaires s'ils ne sont pas dans le PATH.                                                                                                       |
-| `LOG_LEVEL`                    | `info`                                            | `debug` pour diagnostiquer.                                                                                                                                |
+| Variable                             | Défaut                                            | Rôle                                                                                                                                                       |
+| ------------------------------------ | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HOST`                               | `127.0.0.1`                                       | Interface réseau. `0.0.0.0` pour accéder à Lumière depuis la TV, le téléphone…                                                                             |
+| `PORT`                               | `8484`                                            | Port HTTP.                                                                                                                                                 |
+| `DATA_DIR`                           | `./data`                                          | Base de données, caches (affiches, sous-titres).                                                                                                           |
+| `MEDIA_DIR`                          | `<DATA_DIR>/media`                                | Dossier des téléchargements (modifiable dans l'interface).                                                                                                 |
+| `TMDB_API_KEY`                       | —                                                 | Clé TMDB (v3) ou jeton d'accès (v4) : indispensable, le catalogue en vient.                                                                                |
+| `STREMIO_ADDON_URLS`                 | `https://st.111477.xyz/manifest.json`             | Extensions Stremio qui fournissent les fichiers, par ordre de préférence, séparées par des virgules (`STREMIO_ADDON_URL` : ancien nom, une seule adresse). |
+| `SUBTITLE_ADDON_URLS`                | `https://opensubtitles-v3.strem.io/manifest.json` | Extensions Stremio de sous-titres, séparées par des virgules (vide : aucune).                                                                              |
+| `OPENSUBTITLES_API_KEY`              | —                                                 | Clé d'API OpenSubtitles.com (sous-titres faits pour le fichier exact).                                                                                     |
+| `ONEFICHIER_API_KEY`                 | —                                                 | Clé d'API d'un compte 1fichier premium (liens des sources personnalisées).                                                                                 |
+| `C411_API_KEY`                       | —                                                 | Clé d'API Torznab d'un compte c411 : ajoute c411 à la liste des sources des fiches (sans clé, source désactivée).                                          |
+| `C411_API_URL`                       | `https://c411.org/api/torznab`                    | Adresse de l'API Torznab de c411.                                                                                                                          |
+| `QBITTORRENT_URL`                    | —                                                 | qBittorrent externe (interface web) ; vide : celui que Lumière lance (aussi dans Paramètres).                                                              |
+| `QBITTORRENT_USERNAME` / `_PASSWORD` | —                                                 | Identifiants de ce qBittorrent externe.                                                                                                                    |
+| `QBITTORRENT_NOX_PATH`               | `qbittorrent-nox`                                 | qBittorrent lancé par Lumière (`off` : jamais). Inclus dans l'image Docker.                                                                                |
+| `QBITTORRENT_WEBUI_PORT`             | `8999`                                            | Port local (127.0.0.1) de son interface web, réservée à Lumière.                                                                                           |
+| `QBITTORRENT_PEER_PORT`              | `6881`                                            | Port des pairs BitTorrent (à ouvrir sur la box).                                                                                                           |
+| `SITE_MIN_DURATION_SECONDS`          | `240`                                             | Sites de streaming : flux HLS plus courts ignorés (bandes-annonces, publicités).                                                                           |
+| `SITE_MIN_FILE_MB`                   | `20`                                              | Sites de streaming : fichiers vidéo plus petits ignorés.                                                                                                   |
+| `CHROMIUM_PATH`                      | auto                                              | Sites de streaming : Chromium pour les lecteurs en JavaScript (`off` pour s'en passer). `/usr/bin/chromium` dans l'image Docker.                           |
+| `FFMPEG_PATH` / `FFPROBE_PATH`       | `ffmpeg` / `ffprobe`                              | Chemins des binaires s'ils ne sont pas dans le PATH.                                                                                                       |
+| `LOG_LEVEL`                          | `info`                                            | `debug` pour diagnostiquer.                                                                                                                                |
 
 > **Pourquoi des extensions Stremio ?** Le site a.111477.xyz impose une vérification Cloudflare
 > que seul un vrai navigateur passe : Lumière ne le lit plus. Son extension Stremio

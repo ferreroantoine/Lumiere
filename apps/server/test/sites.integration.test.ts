@@ -230,6 +230,7 @@ beforeAll(async () => {
   baseUrl = await startServer();
   const config = loadConfig({
     DATA_DIR: path.join(workDir, 'data'),
+    CHROMIUM_PATH: 'off',
     STREMIO_ADDON_URLS: '',
     TMDB_API_KEY: 'cle',
     TMDB_API_BASE_URL: `${baseUrl}/3`,

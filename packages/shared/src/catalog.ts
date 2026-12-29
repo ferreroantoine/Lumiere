@@ -169,6 +169,39 @@ export interface LoadixReleases {
   releases: LoadixRelease[];
 }
 
+/** Release d'un titre sur le tracker c411 (résultat Torznab : jamais de clé ni de lien .torrent). */
+export interface C411Release {
+  /** Empreinte (info hash) du torrent : identifiant stable de la release. */
+  id: string;
+  /** Nom de la release (« Dune.2021.MULTi.VFF.2160p.WEB.H265-BYOR »). */
+  name: string;
+  /** Saison complète, épisode(s), ou tout le titre (film, intégrale). */
+  scope: 'title' | 'season' | 'episode';
+  season: number | null;
+  /** Épisode, ou plage d'épisodes (« 1-6 »). */
+  episodes: string | null;
+  /** Contenu bonus (making of, scènes coupées…) plutôt que le programme principal. */
+  bonus: boolean;
+  /** Caractéristiques déduites du nom (qualité, langues, codecs…). */
+  info: ReleaseInfo;
+  size: number | null;
+  seeders: number | null;
+  peers: number | null;
+  /** Téléchargement qui ne compte pas dans le ratio. */
+  freeleech: boolean;
+  publishedAt: string | null;
+}
+
+export interface C411Releases {
+  releases: C411Release[];
+}
+
+/** Téléchargement d'une release c411 par Lumière (le serveur récupère lui-même le .torrent). */
+export interface C411DownloadRequest {
+  /** Saison affichée (série) : sert à retrouver la release si la recherche est à refaire. */
+  season?: number | null;
+}
+
 export interface CatalogQuery {
   kind?: TitleKind;
   q?: string;

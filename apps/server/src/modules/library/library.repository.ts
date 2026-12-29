@@ -32,6 +32,16 @@ export class LibraryRepository {
       .get(remotePath) as LibraryRow | undefined;
   }
 
+  /**
+   * Éléments dont le chemin d'origine commence par `prefix` (vidéos d'un même torrent :
+   * `/@torrent/<source>/<empreinte>/`, sans caractère spécial de LIKE).
+   */
+  listByRemotePrefix(prefix: string): LibraryRow[] {
+    return this.db
+      .prepare('SELECT * FROM library_items WHERE substr(remote_path, 1, ?) = ? ORDER BY id')
+      .all(prefix.length, prefix) as LibraryRow[];
+  }
+
   list(): LibraryRow[] {
     return this.db
       .prepare('SELECT * FROM library_items ORDER BY added_at DESC, id DESC')

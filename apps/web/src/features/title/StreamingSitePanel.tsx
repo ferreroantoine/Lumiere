@@ -1,4 +1,4 @@
-import { ChevronDown, Download, ExternalLink, Loader2, RefreshCw, Tv } from 'lucide-react';
+import { ChevronDown, Download, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import type {
   RemoteFile,
@@ -90,29 +90,46 @@ function StreamsResult({
       {data.files.map((file) => (
         <StreamRow key={file.path} file={file} titleId={titleId} compact={compact} />
       ))}
-      <div className="flex flex-wrap items-center gap-3">
-        {data.pageUrl && (
-          <a
-            href={data.pageUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400 underline-offset-2 hover:text-zinc-200 hover:underline"
-          >
-            Ouvrir la page sur {site.name}
-            <ExternalLink className="size-3" />
-          </a>
-        )}
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={refreshing}
-          className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400 underline-offset-2 hover:text-zinc-200 hover:underline disabled:opacity-50"
-          title="Relire la page du site (liens expirés, nouveaux lecteurs…)"
+      <SiteLinks site={site} pageUrl={data.pageUrl} refreshing={refreshing} onRefresh={onRefresh} />
+    </div>
+  );
+}
+
+/** Sous les flux d'un site : sa page, et une nouvelle recherche (liens expirés…). */
+export function SiteLinks({
+  site,
+  pageUrl,
+  refreshing,
+  onRefresh,
+}: {
+  site: StreamingSite;
+  pageUrl: string | null;
+  refreshing: boolean;
+  onRefresh: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      {pageUrl && (
+        <a
+          href={pageUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400 underline-offset-2 hover:text-zinc-200 hover:underline"
         >
-          <RefreshCw className={cn('size-3', refreshing && 'animate-spin')} />
-          Chercher à nouveau
-        </button>
-      </div>
+          Ouvrir la page sur {site.name}
+          <ExternalLink className="size-3" />
+        </a>
+      )}
+      <button
+        type="button"
+        onClick={onRefresh}
+        disabled={refreshing}
+        className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400 underline-offset-2 hover:text-zinc-200 hover:underline disabled:opacity-50"
+        title="Relire la page du site (liens expirés, nouveaux lecteurs…)"
+      >
+        <RefreshCw className={cn('size-3', refreshing && 'animate-spin')} />
+        Chercher à nouveau sur {site.name}
+      </button>
     </div>
   );
 }
@@ -161,20 +178,6 @@ function SiteStreamsList({
       refreshing={refresh.isPending}
       onRefresh={() => refresh.mutate({ titleId, siteId: site.id, season, episode })}
     />
-  );
-}
-
-/** Film : flux trouvés sur le site (recherche lancée au choix de l'onglet). */
-export function StreamingMoviePanel({ title, site }: { title: TitleDetails; site: StreamingSite }) {
-  return (
-    <div className="flex flex-col gap-3">
-      <p className="flex max-w-2xl items-start gap-2 text-xs text-zinc-400">
-        <Tv className="mt-0.5 size-3.5 shrink-0" />
-        Lumière lit la page du film sur {site.name} et ses lecteurs vidéo, puis propose les flux
-        trouvés : à regarder tout de suite, ou à télécharger dans la bibliothèque.
-      </p>
-      <SiteStreamsList titleId={title.id} site={site} season={null} episode={null} />
-    </div>
   );
 }
 

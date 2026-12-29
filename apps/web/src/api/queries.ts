@@ -2,6 +2,7 @@ import {
   keepPreviousData,
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
@@ -20,6 +21,9 @@ import type {
   HomeFeed,
   LibraryItem,
   LibraryScanResult,
+  C411Releases,
+  QBittorrentTest,
+  TorrentEngineStatus,
   LoadixReleases,
   MediaRef,
   OneFichierFileInfo,
@@ -166,6 +170,18 @@ export function useSiteStreams(
   });
 }
 
+/** Flux d'un film sur plusieurs sites de streaming, interrogés en parallèle. */
+export function useMovieSiteStreams(titleId: number, sites: ReadonlyArray<{ id: string }>) {
+  return useQueries({
+    queries: sites.map((site) => ({
+      queryKey: siteStreamsKey(titleId, site.id, null, null),
+      queryFn: () => fetchSiteStreams(titleId, site.id, null, null),
+      staleTime: 10 * 60_000,
+      retry: false,
+    })),
+  });
+}
+
 /** Nouvelle recherche sur le site (liens expirés, page changée…). */
 export function useRefreshSiteStreams() {
   const client = useQueryClient();
@@ -197,13 +213,47 @@ export function useTestStreamingSite() {
 }
 
 /** Versions 1fichier d'un titre sur loadix.fun (d'une saison pour une série). */
-export function useLoadixReleases(titleId: number, season: number | null) {
+export function useLoadixReleases(titleId: number, season: number | null, enabled = true) {
   return useQuery({
     queryKey: ['title', titleId, 'loadix', season] as const,
     queryFn: () =>
       api<LoadixReleases>(`/titles/${titleId}/loadix`, { query: { season: season ?? undefined } }),
     staleTime: 10 * 60_000,
     retry: false,
+    enabled,
+  });
+}
+
+/** Releases d'un titre sur c411 (d'une saison pour une série), via l'API Torznab du serveur. */
+export function useC411Releases(titleId: number, season: number | null, enabled = true) {
+  return useQuery({
+    queryKey: ['title', titleId, 'c411', season] as const,
+    queryFn: () =>
+      api<C411Releases>(`/titles/${titleId}/c411`, { query: { season: season ?? undefined } }),
+    staleTime: 10 * 60_000,
+    retry: false,
+    enabled,
+  });
+}
+
+/**
+ * Télécharge une release c411 avec Lumière : le serveur récupère le .torrent (clé du compte) et
+ * le confie à qBittorrent ; le téléchargement apparaît dans la file comme les autres.
+ */
+export function useDownloadC411() {
+  const invalidate = useInvalidateAfterDownload();
+  return useMutation({
+    mutationFn: (input: { titleId: number; releaseId: string; season: number | null }) =>
+      api<EnqueueResult>(`/titles/${input.titleId}/c411/${input.releaseId}/download`, {
+        method: 'POST',
+        body: { season: input.season },
+      }),
+    onSuccess: (result) => {
+      reportEnqueue(result);
+      invalidate();
+    },
+    onError: (error) =>
+      toast.error('Téléchargement impossible', { description: errorMessage(error) }),
   });
 }
 
@@ -511,6 +561,33 @@ export function useTestOneFichier() {
   return useMutation({
     mutationFn: (apiKey?: string) =>
       api<ApiKeyTestResult>('/settings/test-onefichier', {
+        method: 'POST',
+        body: apiKey ? { apiKey } : {},
+      }),
+  });
+}
+
+/** Moteur torrent (qBittorrent de Lumière, ou celui des paramètres). */
+export function useTorrentStatus() {
+  return useQuery({
+    queryKey: ['torrents', 'status'] as const,
+    queryFn: () => api<TorrentEngineStatus>('/torrents/status'),
+    staleTime: 30_000,
+  });
+}
+
+/** Teste qBittorrent : celui des paramètres, ou l'adresse saisie (identifiants compris). */
+export function useTestQbittorrent() {
+  return useMutation({
+    mutationFn: (input?: QBittorrentTest) =>
+      api<TorrentEngineStatus>('/settings/test-qbittorrent', { method: 'POST', body: input ?? {} }),
+  });
+}
+
+export function useTestC411() {
+  return useMutation({
+    mutationFn: (apiKey?: string) =>
+      api<ApiKeyTestResult>('/settings/test-c411', {
         method: 'POST',
         body: apiKey ? { apiKey } : {},
       }),

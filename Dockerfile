@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Image de production de Lumière : API + interface compilée + ffmpeg + Chromium (lecteurs
-# des sites de streaming écrits en JavaScript).
+# des sites de streaming écrits en JavaScript) + qBittorrent (torrents c411).
 
 # --- 1. Compilation (interface Vite + bundle du serveur) ------------------------
 FROM node:22-trixie-slim AS build
@@ -43,7 +43,7 @@ RUN arch=$([ "$TARGETARCH" = "arm64" ] && echo linuxarm64 || echo linux64) \
 # --- 4. Exécution ---------------------------------------------------------------
 FROM node:22-trixie-slim AS runtime
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates tini chromium fonts-liberation \
+  && apt-get install -y --no-install-recommends ca-certificates tini chromium fonts-liberation qbittorrent-nox \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=ffmpeg /opt/ffmpeg/ffmpeg /opt/ffmpeg/ffprobe /usr/local/bin/
 ENV NODE_ENV=production \
@@ -63,7 +63,8 @@ COPY --from=build /app/apps/web/dist ./apps/web/dist
 RUN mkdir -p /data /media && chown -R node:node /data /media
 USER node
 VOLUME ["/data", "/media"]
-EXPOSE 8484
+# 8484 : interface ; 6881 : pairs BitTorrent (qBittorrent lancé par Lumière, partage du ratio).
+EXPOSE 8484 6881 6881/udp
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
   CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 8484) + '/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 ENTRYPOINT ["/usr/bin/tini", "--"]

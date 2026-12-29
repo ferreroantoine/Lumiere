@@ -30,6 +30,9 @@ import { PlaybackSessions } from './modules/playback/sessions';
 import { SubtitleSyncService } from './modules/playback/subtitle-sync.service';
 import { SettingsService } from './modules/settings/settings.service';
 import { SourceClient } from './modules/source/source-client';
+import { C411Client } from './modules/source/c411/c411.client';
+import { ManagedQBittorrent } from './modules/torrents/managed-qbittorrent';
+import { TorrentClient } from './modules/torrents/torrent-client';
 import { LoadixClient } from './modules/source/loadix/loadix.client';
 import { OneFichierFiles } from './modules/source/onefichier/onefichier-files';
 import { OneFichierClient } from './modules/source/onefichier/onefichier.client';
@@ -54,6 +57,9 @@ export interface Container {
   oneFichier: OneFichierClient;
   oneFichierFiles: OneFichierFiles;
   loadix: LoadixClient;
+  c411: C411Client;
+  /** Moteur torrent (qBittorrent) des releases c411. */
+  torrents: TorrentClient;
   archives: ArchiveEntries;
   linkImports: LinkImports;
   relay: SourceRelay;
@@ -91,6 +97,30 @@ export function createContainer(config: AppConfig, logger: Logger): Container {
   });
   const oneFichierFiles = new OneFichierFiles(db, oneFichier, logger.child({ module: '1fichier' }));
   const loadix = new LoadixClient(config.loadix);
+  const c411 = new C411Client({
+    apiUrl: config.c411.apiUrl,
+    apiKey: () => settings.getC411ApiKey(),
+  });
+  const torrents = new TorrentClient(
+    new ManagedQBittorrent({
+      binary: config.qbittorrent.noxPath,
+      profileDir: path.join(config.dataDir, 'qbittorrent'),
+      webUiPort: config.qbittorrent.webUiPort,
+      peerPort: config.qbittorrent.peerPort,
+      defaultSavePath: () => settings.get().downloadDir,
+      logger: logger.child({ module: 'qbittorrent' }),
+    }),
+    () => {
+      const current = settings.get();
+      return {
+        url: current.qbittorrentUrl,
+        username: current.qbittorrentUsername,
+        password: settings.getQbittorrentPassword(),
+        libraryPath: current.qbittorrentLibraryPath,
+        downloadDir: current.downloadDir,
+      };
+    },
+  );
   const archives = new ArchiveEntries(db, logger.child({ module: 'archives' }));
   const chromium = findChromium(config.sites.chromiumPath);
   if (chromium)
@@ -158,6 +188,7 @@ export function createContainer(config: AppConfig, logger: Logger): Container {
       userAgent: source.userAgent,
       duration: (remotePath) => siteStreams.duration(remotePath),
     }),
+    { engine: torrents, storeDir: path.join(config.dataDir, 'torrents') },
   );
   const linkImports = new LinkImports(oneFichierFiles, archives, source, downloads);
   const ffmpeg = new Ffmpeg(
@@ -217,6 +248,8 @@ export function createContainer(config: AppConfig, logger: Logger): Container {
     oneFichier,
     oneFichierFiles,
     loadix,
+    c411,
+    torrents,
     archives,
     linkImports,
     relay,
@@ -245,6 +278,11 @@ export async function startServices(container: Container): Promise<void> {
   await container.ffmpeg.detect();
   container.metadata.start();
   container.downloads.start();
+  container.torrents
+    .resumeSeeding(path.join(container.config.dataDir, 'torrents'))
+    .catch((error) =>
+      container.logger.warn({ err: errorMessage(error) }, 'qBittorrent ne démarre pas'),
+    );
   container.catalog.start();
   container.library
     .scan()
@@ -270,5 +308,7 @@ export async function stopServices(container: Container): Promise<void> {
   container.metadata.stop();
   container.sessions.closeAll();
   await container.downloads.stop();
+  // Les torrents continuent dans qBittorrent tant qu'il tourne ; celui de Lumière s'arrête avec lui.
+  await container.torrents.stop();
   container.db.close();
 }

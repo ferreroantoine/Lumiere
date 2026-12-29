@@ -20,6 +20,8 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { FakeOneFichier } from './fake-onefichier';
 import { FakeStreaming } from './fake-streaming';
+import { FakeQBittorrent } from './fake-qbittorrent';
+import { FakeTorznab, type DemoVideo } from './fake-torznab';
 import { FakeStremio, fakeStremioOptions } from './fake-stremio';
 import { FakeSubtitles } from './fake-subtitles';
 import { handleFakeTmdb } from './fake-tmdb';
@@ -56,12 +58,30 @@ function throttle(kbps: number): Transform {
   });
 }
 
+/** Plus petite vidéo de démonstration : recopiée par le faux qBittorrent. */
+function demoVideo(root: string): DemoVideo | null {
+  let best: DemoVideo | null = null;
+  const entries = fs.existsSync(root)
+    ? fs.readdirSync(root, { recursive: true, withFileTypes: true })
+    : [];
+  for (const entry of entries) {
+    if (!entry.isFile() || !/\.(mp4|mkv)$/i.test(entry.name)) continue;
+    const file = path.join(entry.parentPath, entry.name);
+    const size = fs.statSync(file).size;
+    if (!best || size < best.size) best = { path: file, size };
+  }
+  return best;
+}
+
 export function createDemoServer(options: DemoServerOptions): http.Server {
   const root = path.resolve(options.root);
   const addons = fakeStremioOptions(root).map((addon) => new FakeStremio(addon));
   const subtitles = new FakeSubtitles();
   const oneFichier = new FakeOneFichier(root);
   const streaming = new FakeStreaming(root);
+  const video = demoVideo(root);
+  const torznab = new FakeTorznab(() => video);
+  const qbittorrent = new FakeQBittorrent(() => video?.path ?? null);
   /** Connexions en cours par fichier servi. */
   const active = new Map<string, number>();
   return http.createServer((request, response) => {
@@ -69,6 +89,8 @@ export function createDemoServer(options: DemoServerOptions): http.Server {
       const url = new URL(request.url ?? '/', 'http://localhost');
       if (handleFakeTmdb(url, request.headers, response, path.join(root, '.tmdb'))) return;
       if (subtitles.handle(url, request, response)) return;
+      if (torznab.handle(url, response, request.headers.host)) return;
+      if (qbittorrent.handle(url, request, response)) return;
       // Lien d'une extension : chemin du fichier à servir (aucune autre façon d'y accéder).
       let target: string | null = null;
       const direct = oneFichier.handle(url, request, response);

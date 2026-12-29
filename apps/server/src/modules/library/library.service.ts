@@ -72,6 +72,15 @@ export class LibraryService {
     return this.repository.findByRemotePath(remotePath);
   }
 
+  /** Vidéos d'un même torrent (chemins d'origine `/@torrent/<source>/<empreinte>/…`). */
+  listByRemotePrefix(prefix: string): LibraryRow[] {
+    return this.repository.listByRemotePrefix(prefix);
+  }
+
+  findByRemotePrefix(prefix: string): LibraryRow | undefined {
+    return this.repository.listByRemotePrefix(prefix)[0];
+  }
+
   findEpisode(titleId: number, season: number, episode: number): LibraryRow | undefined {
     return this.repository.findEpisode(titleId, season, episode);
   }
@@ -114,7 +123,14 @@ export class LibraryService {
     const files = entries
       .filter(
         (entry) =>
-          entry.isFile() && classifyFile(entry.name) === 'video' && !isSampleFile(entry.name),
+          entry.isFile() &&
+          classifyFile(entry.name) === 'video' &&
+          !isSampleFile(entry.name) &&
+          // Dossiers cachés : torrents en cours (.torrents-en-cours), fichiers système…
+          !path
+            .relative(root, entry.parentPath)
+            .split(path.sep)
+            .some((segment) => segment.startsWith('.')),
       )
       .map((entry) => path.join(entry.parentPath, entry.name));
 

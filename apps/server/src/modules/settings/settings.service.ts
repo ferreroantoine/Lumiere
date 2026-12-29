@@ -17,6 +17,8 @@ const TMDB_KEY = 'tmdbApiKey';
 const OPENSUBTITLES_KEY = 'openSubtitlesApiKey';
 const OPENSUBTITLES_PASSWORD = 'openSubtitlesPassword';
 const ONEFICHIER_KEY = 'oneFichierApiKey';
+const C411_KEY = 'c411ApiKey';
+const QBITTORRENT_PASSWORD = 'qbittorrentPassword';
 
 export function defaultSettings(config: AppConfig): AppSettings {
   return {
@@ -29,6 +31,9 @@ export function defaultSettings(config: AppConfig): AppSettings {
     preferredAudioLanguage: 'fr',
     preferredSubtitleLanguage: '',
     subtitleAddonUrls: validAddonUrls(config.defaults.subtitleAddonUrls),
+    qbittorrentUrl: config.qbittorrent.envUrl ?? '',
+    qbittorrentUsername: config.qbittorrent.envUsername ?? '',
+    qbittorrentLibraryPath: '',
     openSubtitlesUsername: '',
     customSources: [],
     streamingSites: [],
@@ -113,6 +118,23 @@ export function normalizeStreamingSites(sites: StreamingSite[]): StreamingSite[]
   });
 }
 
+/** Adresse de l'interface web de qBittorrent (http ou https), vide pour celui de Lumière. */
+export function normalizeQbittorrentUrl(value: string): string {
+  const trimmed = value.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+  let url: URL;
+  try {
+    url = new URL(withScheme);
+  } catch {
+    throw new BadRequestError(`Adresse de qBittorrent invalide : ${trimmed}`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new BadRequestError('L’adresse de qBittorrent doit commencer par http:// ou https://.');
+  }
+  return withScheme;
+}
+
 /** Adresses d'extensions valides et sans doublon (les adresses invalides sont ignorées). */
 function validAddonUrls(values: string[]): string[] {
   return [...new Set(values.map(defaultAddonUrl).filter(Boolean))];
@@ -127,6 +149,8 @@ export class SettingsService {
   private storedOpenSubtitlesKey: string | null;
   private storedOpenSubtitlesPassword: string | null;
   private storedOneFichierKey: string | null;
+  private storedC411Key: string | null;
+  private storedQbittorrentPassword: string | null;
   private readonly listeners = new Set<SettingsListener>();
 
   constructor(
@@ -146,6 +170,8 @@ export class SettingsService {
     this.storedOpenSubtitlesKey = secret(OPENSUBTITLES_KEY);
     this.storedOpenSubtitlesPassword = secret(OPENSUBTITLES_PASSWORD);
     this.storedOneFichierKey = secret(ONEFICHIER_KEY);
+    this.storedC411Key = secret(C411_KEY);
+    this.storedQbittorrentPassword = secret(QBITTORRENT_PASSWORD);
   }
 
   get(): AppSettings {
@@ -168,6 +194,17 @@ export class SettingsService {
     return key && key.trim() ? key.trim() : null;
   }
 
+  /** Clé d'API Torznab du compte c411 : sans elle, la source c411 est désactivée. */
+  getC411ApiKey(): string | null {
+    const key = this.storedC411Key ?? this.config.c411.envApiKey;
+    return key && key.trim() ? key.trim() : null;
+  }
+
+  /** Mot de passe du qBittorrent externe (vide : aucun). */
+  getQbittorrentPassword(): string {
+    return this.storedQbittorrentPassword ?? this.config.qbittorrent.envPassword ?? '';
+  }
+
   /** Compte OpenSubtitles.com complet (identifiant et mot de passe), sinon null. */
   getOpenSubtitlesCredentials(): { username: string; password: string } | null {
     const username = this.current.openSubtitlesUsername.trim();
@@ -187,6 +224,9 @@ export class SettingsService {
       oneFichierApiKeyConfigured: this.getOneFichierApiKey() !== null,
       oneFichierApiKeyFromEnv:
         this.storedOneFichierKey === null && this.config.oneFichier.envApiKey !== null,
+      c411ApiKeyConfigured: this.getC411ApiKey() !== null,
+      c411ApiKeyFromEnv: this.storedC411Key === null && this.config.c411.envApiKey !== null,
+      qbittorrentPasswordConfigured: this.getQbittorrentPassword() !== '',
     };
   }
 
@@ -209,6 +249,12 @@ export class SettingsService {
       next.streamingSites = normalizeStreamingSites(patch.streamingSites);
     if (patch.openSubtitlesUsername !== undefined)
       next.openSubtitlesUsername = patch.openSubtitlesUsername.trim();
+    if (patch.qbittorrentUrl !== undefined)
+      next.qbittorrentUrl = normalizeQbittorrentUrl(patch.qbittorrentUrl);
+    if (patch.qbittorrentUsername !== undefined)
+      next.qbittorrentUsername = patch.qbittorrentUsername.trim();
+    if (patch.qbittorrentLibraryPath !== undefined)
+      next.qbittorrentLibraryPath = patch.qbittorrentLibraryPath.trim();
     if (patch.downloadDir !== undefined) {
       const dir = path.resolve(patch.downloadDir.trim());
       try {
@@ -244,6 +290,8 @@ export class SettingsService {
     const openSubtitlesKeyChanged = patch.openSubtitlesApiKey !== undefined;
     const openSubtitlesPasswordChanged = patch.openSubtitlesPassword !== undefined;
     const oneFichierKeyChanged = patch.oneFichierApiKey !== undefined;
+    const c411KeyChanged = patch.c411ApiKey !== undefined;
+    const qbittorrentPasswordChanged = patch.qbittorrentPassword !== undefined;
     const writeSecret = (name: string, raw: string | undefined, trim = true) => {
       const value = (trim ? raw?.trim() : raw) ?? '';
       if (value) write.run(name, JSON.stringify(value), now);
@@ -258,6 +306,9 @@ export class SettingsService {
       if (openSubtitlesPasswordChanged)
         writeSecret(OPENSUBTITLES_PASSWORD, patch.openSubtitlesPassword, false);
       if (oneFichierKeyChanged) writeSecret(ONEFICHIER_KEY, patch.oneFichierApiKey);
+      if (c411KeyChanged) writeSecret(C411_KEY, patch.c411ApiKey);
+      if (qbittorrentPasswordChanged)
+        writeSecret(QBITTORRENT_PASSWORD, patch.qbittorrentPassword, false);
     });
 
     if (tmdbChanged) this.storedTmdbKey = patch.tmdbApiKey?.trim() || null;
@@ -266,6 +317,9 @@ export class SettingsService {
     if (openSubtitlesPasswordChanged)
       this.storedOpenSubtitlesPassword = patch.openSubtitlesPassword || null;
     if (oneFichierKeyChanged) this.storedOneFichierKey = patch.oneFichierApiKey?.trim() || null;
+    if (c411KeyChanged) this.storedC411Key = patch.c411ApiKey?.trim() || null;
+    if (qbittorrentPasswordChanged)
+      this.storedQbittorrentPassword = patch.qbittorrentPassword || null;
     this.current = next;
     for (const listener of this.listeners) listener(next, previous);
     return next;

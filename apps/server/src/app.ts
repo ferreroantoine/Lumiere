@@ -21,6 +21,7 @@ import { registerLibraryRoutes } from './modules/library/library.routes';
 import { registerMetadataRoutes } from './modules/metadata/metadata.routes';
 import { registerPlaybackRoutes } from './modules/playback/playback.routes';
 import { registerSettingsRoutes } from './modules/settings/settings.routes';
+import { registerC411Routes } from './modules/source/c411/c411.routes';
 import { registerLoadixRoutes } from './modules/source/loadix/loadix.routes';
 import { registerSiteRoutes } from './modules/source/sites/sites.routes';
 import { registerSourceRoutes } from './modules/source/source.routes';
@@ -95,6 +96,7 @@ export async function buildApp(container: Container): Promise<FastifyInstance> {
       registerSourceRoutes(api, container);
       registerLoadixRoutes(api, container);
       registerSiteRoutes(api, container);
+      registerC411Routes(api, container);
       api.setNotFoundHandler((request, reply) =>
         reply.code(404).send({
           error: 'NOT_FOUND',

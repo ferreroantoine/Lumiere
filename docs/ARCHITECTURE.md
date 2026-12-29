@@ -80,6 +80,8 @@ modules/
   downloads/         file d'attente, moteur de transfert, rangement des fichiers ;
                      episode-queue.ts : épisodes demandés un par un aux extensions ;
                      link-imports.ts : liens 1fichier collés (fichier, ou archive zip)
+  torrents/          moteur torrent : qBittorrent par son API web (qbittorrent.engine.ts), lancé
+                     par Lumière (managed-qbittorrent.ts) ou externe ; lecture des .torrent
   library/           fichiers locaux, analyse du dossier
   playback/          ffprobe, plan de lecture, sessions, flux ffmpeg, sous-titres, progression
   subtitles/         sous-titres en ligne : API OpenSubtitles.com, extensions Stremio de
@@ -237,6 +239,32 @@ lui-même : par de simples requêtes d'abord, dans un Chromium sans interface en
    `HlsDownloader` lance ffmpeg (`-c copy`, MP4 `+faststart`), progression estimée d'après la
    durée de la playlist ; après une pause, le flux repart du début.
 
+### Torrents c411
+
+1. `GET /api/titles/:id/c411` interroge l'API Torznab de c411 (clé du compte, côté serveur) et
+   renvoie les releases : empreinte, nom, taille, seeders, portée (saison, épisodes, intégrale).
+   Le lien `.torrent` de chaque résultat (qui porte la clé) reste en mémoire dans `C411Client`,
+   clé masquée.
+2. `POST /api/titles/:id/c411/:empreinte/download` : le serveur télécharge le `.torrent` (la
+   recherche est refaite si le lien n'est plus en mémoire), vérifie que c'est un torrent et que
+   son empreinte (SHA-1 du dictionnaire `info`, `torrents/torrent-file.ts`) est la bonne, le
+   garde dans `data/torrents/<empreinte>.torrent` et ajoute une ligne à la file :
+   `/@torrent/c411/<empreinte>/<nom>`, dossier cible `Films/<Titre (Année)>` ou
+   `Séries/<Série>/Saison NN` (la série entière pour une intégrale).
+3. Les torrents ne comptent pas dans les téléchargements simultanés : `DownloadManager` les
+   confie tous au moteur (`runTorrentTransfer`) — ajout s'il ne le connaît pas, fichiers en
+   cours dans `<bibliothèque>/.torrents-en-cours` (ignoré par l'analyse de la bibliothèque),
+   sans sous-dossier, étiquette « lumiere » — puis lit son avancement chaque seconde. Pause,
+   reprise et annulation sont répercutées ; à l'arrêt de Lumière, le torrent continue.
+4. Terminé (fichiers déplacés à leur place), les vidéos rejoignent la bibliothèque : la plus
+   grosse pour un film, chaque épisode d'après son nom pour une série (extraits et .nfo
+   ignorés). Le torrent reste partagé.
+5. Moteur (`TorrentClient`) : qBittorrent externe si une adresse est donnée (identifiants,
+   traduction des chemins quand il voit la bibliothèque ailleurs), sinon `qbittorrent-nox` lancé
+   par Lumière (image Docker) : profil `data/qbittorrent`, interface sur 127.0.0.1 sans mot
+   de passe local, pas de file d'attente, relancé s'il s'arrête et au démarrage de Lumière
+   quand des torrents sont à partager.
+
 ### Lecture
 
 1. Le navigateur détecte ses codecs (`capabilities.ts`) et demande une session :
@@ -300,6 +328,10 @@ lui-même : par de simples requêtes d'abord, dans un Chromium sans interface en
 | POST      | `/api/settings/test-addon`                       | Test d'une adresse d'extension Stremio (manifeste).                   |
 | POST      | `/api/settings/test-onefichier`                  | Test de la clé 1fichier (compte premium).                             |
 | POST      | `/api/settings/test-streaming-site`              | Essai d'un site de streaming sur le titre le plus populaire.          |
+| GET       | `/api/titles/:id/c411?season`                    | Releases c411 d'un film ou d'une saison (sans lien ni clé).           |
+| POST      | `/api/titles/:id/c411/:empreinte/download`       | Téléchargement d'une release par Lumière (qBittorrent).               |
+| GET       | `/api/torrents/status`                           | État du moteur torrent.                                               |
+| POST      | `/api/settings/test-c411` · `test-qbittorrent`   | Test de la clé c411 / de qBittorrent.                                 |
 | GET       | `/api/events`                                    | Flux temps réel (Server-Sent Events).                                 |
 | GET       | `/api/system`, `/api/health`                     | État du système.                                                      |
 | GET       | `/api/internal/source?path&token`                | Relais des fichiers distants réservé à ffmpeg/ffprobe (jeton requis). |

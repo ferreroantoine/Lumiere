@@ -37,6 +37,17 @@ const EnvSchema = z.object({
   SITE_MIN_FILE_MB: z.coerce.number().min(0).default(20),
   /** Chromium pour les lecteurs en JavaScript : chemin, `off`, ou vide (recherche auto). */
   CHROMIUM_PATH: z.string().trim().optional(),
+  // c411 : clé d'API Torznab du compte (source désactivée sans clé) et adresse de l'API.
+  C411_API_KEY: optionalString,
+  C411_API_URL: z.url().default('https://c411.org/api/torznab'),
+  // Moteur torrent : qBittorrent externe (adresse de son interface web, identifiants) ; sans
+  // adresse, Lumière lance lui-même qbittorrent-nox (QBITTORRENT_NOX_PATH, « off » : jamais).
+  QBITTORRENT_URL: optionalString,
+  QBITTORRENT_USERNAME: optionalString,
+  QBITTORRENT_PASSWORD: optionalString,
+  QBITTORRENT_NOX_PATH: z.string().default('qbittorrent-nox'),
+  QBITTORRENT_WEBUI_PORT: z.coerce.number().int().min(1).max(65535).default(8999),
+  QBITTORRENT_PEER_PORT: z.coerce.number().int().min(1).max(65535).default(6881),
   FFMPEG_PATH: z.string().default('ffmpeg'),
   FFPROBE_PATH: z.string().default('ffprobe'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
@@ -80,6 +91,19 @@ export interface AppConfig {
     minFileBytes: number;
     /** Chromium (chemin, `off`), null : recherche aux emplacements habituels. */
     chromiumPath: string | null;
+  };
+  c411: {
+    envApiKey: string | null;
+    apiUrl: string;
+  };
+  qbittorrent: {
+    envUrl: string | null;
+    envUsername: string | null;
+    envPassword: string | null;
+    /** qbittorrent-nox lancé par Lumière (null : jamais). */
+    noxPath: string | null;
+    webUiPort: number;
+    peerPort: number;
   };
   ffmpegPath: string;
   ffprobePath: string;
@@ -170,6 +194,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       minDurationSeconds: e.SITE_MIN_DURATION_SECONDS,
       minFileBytes: Math.round(e.SITE_MIN_FILE_MB * 1024 * 1024),
       chromiumPath: e.CHROMIUM_PATH || null,
+    },
+    c411: {
+      envApiKey: e.C411_API_KEY ?? null,
+      apiUrl: e.C411_API_URL.replace(/\/+$/, ''),
+    },
+    qbittorrent: {
+      envUrl: e.QBITTORRENT_URL?.replace(/\/+$/, '') ?? null,
+      envUsername: e.QBITTORRENT_USERNAME ?? null,
+      envPassword: e.QBITTORRENT_PASSWORD ?? null,
+      noxPath: ['off', 'false', ''].includes(e.QBITTORRENT_NOX_PATH.trim().toLowerCase())
+        ? null
+        : e.QBITTORRENT_NOX_PATH.trim(),
+      webUiPort: e.QBITTORRENT_WEBUI_PORT,
+      peerPort: e.QBITTORRENT_PEER_PORT,
     },
     ffmpegPath: e.FFMPEG_PATH,
     ffprobePath: e.FFPROBE_PATH,
