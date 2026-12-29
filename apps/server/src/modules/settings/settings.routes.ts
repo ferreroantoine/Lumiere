@@ -57,6 +57,16 @@ const SettingsUpdateSchema = z
         }),
       )
       .max(20),
+    streamingSites: z
+      .array(
+        z.object({
+          id: z.string().max(100),
+          name: z.string().max(100),
+          movieUrl: z.string().max(2000),
+          seriesUrl: z.string().max(2000),
+        }),
+      )
+      .max(20),
     catalogRefreshHours: z.number().int().min(0).max(720),
     // TMDB ne sert pas plus de 500 pages de 20 titres.
     catalogSize: z.number().int().min(100).max(10_000),

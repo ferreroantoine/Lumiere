@@ -1,7 +1,13 @@
 import { ChevronDown, Download, ExternalLink, Globe, Loader2, Play, Puzzle } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import type { CustomSource, LoadixRelease, SeasonEntry, TitleDetails } from '@lumiere/shared';
+import type {
+  CustomSource,
+  LoadixRelease,
+  SeasonEntry,
+  StreamingSite,
+  TitleDetails,
+} from '@lumiere/shared';
 import { errorMessage } from '../../api/client';
 import {
   useEnqueueTitle,
@@ -9,6 +15,7 @@ import {
   useMovieVersions,
   useSettings,
 } from '../../api/queries';
+import { StreamingMoviePanel, StreamingSeasonPanel } from './StreamingSitePanel';
 import { ReleaseBadges } from '../../components/media/ReleaseBadges';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -24,6 +31,8 @@ import { DownloadState, PlayButton } from './FileActions';
 import { EpisodeVersions } from './EpisodeVersions';
 
 const STREMIO = 'stremio';
+/** Choix d'un site de streaming : préfixe de son identifiant. */
+const STREAMING = 'streaming:';
 const STORAGE_KEY = 'lumiere.source';
 
 function readSourceChoice(): string | null {
@@ -50,14 +59,22 @@ function saveSourceChoice(value: string): void {
 export function DownloadCard({ title, season }: { title: TitleDetails; season?: SeasonEntry }) {
   const settings = useSettings().data?.settings;
   const sites = settings?.customSources ?? [];
+  // Sites de streaming qui ont une adresse pour ce type de titre.
+  const streaming = (settings?.streamingSites ?? []).filter((item) =>
+    title.kind === 'movie' ? item.movieUrl : item.seriesUrl,
+  );
   const stremio = (settings?.stremioAddonUrls.length ?? 0) > 0;
   const choices = [
     ...(stremio ? [{ value: STREMIO, label: 'Extensions Stremio' }] : []),
+    ...streaming.map((item) => ({ value: `${STREAMING}${item.id}`, label: item.name })),
     ...sites.map((site) => ({ value: site.id, label: site.name })),
   ];
   const [choice, setChoice] = useState(readSourceChoice);
   const selected = choices.find((item) => item.value === choice)?.value ?? choices[0]?.value;
   const site = sites.find((item) => item.id === selected);
+  const streamingSite: StreamingSite | undefined = streaming.find(
+    (item) => `${STREAMING}${item.id}` === selected,
+  );
   const heading =
     title.kind === 'movie'
       ? 'Télécharger le film'
@@ -90,7 +107,8 @@ export function DownloadCard({ title, season }: { title: TitleDetails; season?: 
 
       {!settings ? null : choices.length === 0 ? (
         <p className="text-sm text-zinc-400">
-          Aucune source configurée. Ajoutez une extension Stremio ou un site (loadix.fun…) dans{' '}
+          Aucune source configurée. Ajoutez une extension Stremio, un site de streaming ou un site
+          (loadix.fun…) dans{' '}
           <Link
             to="/parametres?onglet=sources"
             className="font-medium text-brand-300 underline-offset-2 hover:underline"
@@ -99,6 +117,17 @@ export function DownloadCard({ title, season }: { title: TitleDetails; season?: 
           </Link>
           .
         </p>
+      ) : streamingSite && title.kind === 'movie' ? (
+        <StreamingMoviePanel key={streamingSite.id} title={title} site={streamingSite} />
+      ) : streamingSite ? (
+        season ? (
+          <StreamingSeasonPanel
+            key={`${streamingSite.id}:${season.number}`}
+            title={title}
+            season={season}
+            site={streamingSite}
+          />
+        ) : null
       ) : site && isLoadixSource(site) ? (
         <LoadixPanel title={title} season={season} site={site} />
       ) : site ? (

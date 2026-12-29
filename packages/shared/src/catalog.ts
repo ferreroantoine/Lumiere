@@ -134,6 +134,16 @@ export interface EpisodeFiles {
   notice: string | null;
 }
 
+/** Flux vidéo trouvés sur un site de streaming pour un film ou un épisode. */
+export interface SiteStreams {
+  /** Page du site d'où viennent les flux (ou la première ouverte), null si aucune adresse. */
+  pageUrl: string | null;
+  /** Flux trouvés, présentés comme des fichiers (lecture, téléchargement). */
+  files: RemoteFile[];
+  /** Explication quand rien n'est trouvé (vérification anti-robot, page introuvable…). */
+  notice: string | null;
+}
+
 /** Version 1fichier d'un titre sur loadix.fun (lien à révéler sur le site). */
 export interface LoadixRelease {
   id: string;

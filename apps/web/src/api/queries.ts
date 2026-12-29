@@ -27,6 +27,9 @@ import type {
   Page,
   SettingsResponse,
   SettingsUpdate,
+  SiteStreams,
+  StreamingSite,
+  StreamingSiteTestResult,
   SubtitleProvidersTestResult,
   SystemInfo,
   TitleDetails,
@@ -115,6 +118,81 @@ export function useMovieVersions(titleId: number, enabled: boolean) {
     queryFn: () => api<EpisodeFiles>(`/titles/${titleId}/versions`),
     enabled,
     staleTime: 10 * 60_000,
+  });
+}
+
+/**
+ * Flux d'un film (ou d'un épisode) sur un site de streaming : Lumière lit la page du site et
+ * ses lecteurs. `refresh` ignore la recherche gardée par le serveur.
+ */
+export function siteStreamsKey(
+  titleId: number,
+  siteId: string,
+  season: number | null,
+  episode: number | null,
+) {
+  return ['title', titleId, 'site', siteId, season, episode] as const;
+}
+
+export function fetchSiteStreams(
+  titleId: number,
+  siteId: string,
+  season: number | null,
+  episode: number | null,
+  refresh = false,
+): Promise<SiteStreams> {
+  return api<SiteStreams>(`/titles/${titleId}/sites/${encodeURIComponent(siteId)}`, {
+    query: {
+      season: season ?? undefined,
+      episode: episode ?? undefined,
+      refresh: refresh ? '1' : undefined,
+    },
+  });
+}
+
+export function useSiteStreams(
+  titleId: number,
+  siteId: string,
+  season: number | null,
+  episode: number | null,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: siteStreamsKey(titleId, siteId, season, episode),
+    queryFn: () => fetchSiteStreams(titleId, siteId, season, episode),
+    enabled,
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+}
+
+/** Nouvelle recherche sur le site (liens expirés, page changée…). */
+export function useRefreshSiteStreams() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      titleId: number;
+      siteId: string;
+      season: number | null;
+      episode: number | null;
+    }) => fetchSiteStreams(input.titleId, input.siteId, input.season, input.episode, true),
+    onSuccess: (result, input) =>
+      client.setQueryData(
+        siteStreamsKey(input.titleId, input.siteId, input.season, input.episode),
+        result,
+      ),
+    onError: (error) => toast.error('Recherche impossible', { description: errorMessage(error) }),
+  });
+}
+
+/** Essai d'un site de streaming (valeurs saisies) sur un titre populaire du catalogue. */
+export function useTestStreamingSite() {
+  return useMutation({
+    mutationFn: (site: StreamingSite) =>
+      api<StreamingSiteTestResult>('/settings/test-streaming-site', {
+        method: 'POST',
+        body: { site },
+      }),
   });
 }
 

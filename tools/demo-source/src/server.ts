@@ -3,7 +3,8 @@
  * extensions Stremio (/stremio/manifest.json et /stremio-miroir/manifest.json, fichiers) et
  * faux services de sous-titres en ligne (/opensubtitles/api/v1,
  * /subtitles-addon/manifest.json), ainsi qu'un faux 1fichier et un faux site de liens pour les
- * sources personnalisées (/site-demo/, /1fichier/api/v1, voir fake-onefichier.ts). Les vidéos d'exemple ne sont servies que par les liens des
+ * sources personnalisées (/site-demo/, /1fichier/api/v1, voir fake-onefichier.ts) et un faux
+ * site de streaming (/streaming-demo/, voir fake-streaming.ts). Les vidéos d'exemple ne sont servies que par les liens des
  * extensions, avec prise en charge des requêtes Range. Le débit peut être bridé pour observer
  * la progression des téléchargements (DEMO_THROTTLE_KBPS, 0 = illimité) et le nombre de
  * connexions simultanées à un même fichier limité, comme chez certains hébergeurs
@@ -18,6 +19,7 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { FakeOneFichier } from './fake-onefichier';
+import { FakeStreaming } from './fake-streaming';
 import { FakeStremio, fakeStremioOptions } from './fake-stremio';
 import { FakeSubtitles } from './fake-subtitles';
 import { handleFakeTmdb } from './fake-tmdb';
@@ -59,6 +61,7 @@ export function createDemoServer(options: DemoServerOptions): http.Server {
   const addons = fakeStremioOptions(root).map((addon) => new FakeStremio(addon));
   const subtitles = new FakeSubtitles();
   const oneFichier = new FakeOneFichier(root);
+  const streaming = new FakeStreaming(root);
   /** Connexions en cours par fichier servi. */
   const active = new Map<string, number>();
   return http.createServer((request, response) => {
@@ -71,6 +74,9 @@ export function createDemoServer(options: DemoServerOptions): http.Server {
       const direct = oneFichier.handle(url, request, response);
       if (direct === true) return;
       if (typeof direct === 'string') target = direct;
+      const streamed = target ? false : streaming.handle(url, request, response);
+      if (streamed === true) return;
+      if (typeof streamed === 'string') target = streamed;
       for (const addon of target ? [] : addons) {
         const handled = addon.handle(url, request, response);
         if (handled === true) return;

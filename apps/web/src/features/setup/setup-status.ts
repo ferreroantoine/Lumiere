@@ -13,8 +13,9 @@ export function useSetupStatus(): SetupStatus | null {
   const settings = useSettings();
   if (!settings.data) return null;
   const tmdb = settings.data.tmdbApiKeyConfigured;
-  const { stremioAddonUrls, customSources } = settings.data.settings;
-  const addons = stremioAddonUrls.length > 0 || customSources.length > 0;
+  const { stremioAddonUrls, customSources, streamingSites } = settings.data.settings;
+  const addons =
+    stremioAddonUrls.length > 0 || customSources.length > 0 || streamingSites.length > 0;
   return { tmdb, addons, complete: tmdb && addons };
 }
 

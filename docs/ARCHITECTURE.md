@@ -69,6 +69,9 @@ modules/
                      épisode réunis et gardés en base) et chemins virtuels /@stremio/… des fichiers
     onefichier/      liens 1fichier des sites : client de l'API (compte premium), liens gardés
                      en base, chemins /@1fichier/<identifiant>/<fichier>
+    sites/           sites de streaming : lecture des pages et des lecteurs (extract.ts,
+                     site-scraper.ts), flux vérifiés et gardés en base (site-streams.ts),
+                     chemins /@site/…, playlists HLS et leur relais pour ffmpeg (hls-relay.ts)
   archives/          archives zip distantes ou locales (ZIP64 compris) : contenu, lecture d'un
                      élément stocké par plages, décompression d'une archive téléchargée
   catalog/           catalogue TMDB (listes, recherche, popularité), fiches ;
@@ -193,6 +196,47 @@ fois le lien 1fichier obtenu.
    bibliothèque et l'archive supprimée.
 6. Les épisodes se rangent d'après leur nom (SxxEyy), à défaut d'après la saison cherchée.
 
+### Sites de streaming
+
+Un site de streaming (`streamingSites` : nom, adresse des films, adresse des épisodes, avec
+repères `{tmdb}`, `{imdb}`, `{titre}`, `{slug}`, `{saison}`, `{episode}`…) est lu par Lumière
+lui-même : par de simples requêtes d'abord, dans un Chromium sans interface en dernier recours.
+
+1. `GET /api/titles/:id/sites/:site` (avec `season` et `episode` pour une série) remplit
+   l'adresse et lance `scrapeSite` : la page est lue (requête ordinaire, imitation de Chrome si
+   elle est refusée), son contenu décodé (`expandContent` : JSON échappé, scripts « packés »
+   `eval(function(p,a,c,k,e,d)…)`, base64) et ses flux repérés (`extractMedia` : adresses
+   `.m3u8`/`.mp4`, balises `<video>`, clés des lecteurs JavaScript). Ses lecteurs intégrés
+   (`extractEmbeds` : iframes, `data-src`, `data-url`…) sont ouverts avec la page comme
+   Referer, sur trois niveaux au plus. Sans flux, les liens qui ressemblent au titre (page de
+   recherche), puis à la saison et à l'épisode (page d'une série), sont suivis (`scoreTitleLink`,
+   `scoreEpisodeLink`). Une vérification anti-robot est signalée, pas contournée.
+   Sans aucun flux, les pages où la recherche s'est arrêtée (les plus profondes d'abord, deux
+   au plus, y compris une page trop lente pour une requête) sont ouvertes dans **Chromium sans
+   interface** (`headless-browser.ts`, protocole DevTools par `--remote-debugging-pipe`, un
+   navigateur jetable par page, une page à la fois). Les requêtes de la page et de ses iframes
+   sont observées ; quelques clics lancent les lecteurs qui l'attendent, les fenêtres
+   publicitaires sont refermées. Une playlist HLS dont le contenu a des variantes est gardée
+   seule (ses variantes sont écartées), sinon les playlists, sinon les fichiers vidéo. Chromium
+   vient de `CHROMIUM_PATH` ou des emplacements habituels (inclus dans l'image Docker).
+2. Chaque flux est vérifié avec la page de son lecteur comme Referer : playlist HLS (meilleure
+   variante, durée) ou fichier vidéo (en-tête, taille). Les flux trop courts ou trop petits
+   (`SITE_MIN_DURATION_SECONDS`, `SITE_MIN_FILE_MB`) sont écartés. Les autres reçoivent un
+   chemin stable, `/@site/<site>/<direct|hls>/<movie|series>/<tmdb>[/SxE]/<nom>.mp4`, gardé dans
+   `site_streams` avec le lien, le Referer et le titre cherché. La recherche est gardée 30 min
+   (`kv_cache`).
+3. `SourceClient` lit un flux MP4 comme un fichier d'extension (plages d'octets, lien redemandé
+   au site s'il est refusé ou vieux de plus de 3 h). Un flux HLS ne se lit pas par plages :
+   `SourceRelay.urlFor` donne à ffmpeg l'entrée du **relais HLS**
+   (`/api/internal/hls/<jeton>/<id>.m3u8`), qui demande la playlist avec les bons en-têtes et
+   la réécrit : seule la meilleure variante est gardée (avec ses pistes audio), et chaque
+   ressource (variante, segment, clé, segment d'initialisation) passe par le relais sous une
+   extension que ffmpeg accepte (`.ts`, `.mp4`, `.key`), même quand l'hébergeur déguise ses
+   segments en images.
+4. Lecture : le plan est au moins un remultiplexage (`containerOf` : `hls`). Téléchargement :
+   `HlsDownloader` lance ffmpeg (`-c copy`, MP4 `+faststart`), progression estimée d'après la
+   durée de la playlist ; après une pause, le flux repart du début.
+
 ### Lecture
 
 1. Le navigateur détecte ses codecs (`capabilities.ts`) et demande une session :
@@ -227,6 +271,7 @@ fois le lien 1fichier obtenu.
 | `settings`          | Paramètres modifiés depuis l'interface.                                          |
 | `onefichier_files`  | Liens 1fichier ajoutés (lien, mot de passe, nom, taille) : chemins /@1fichier/…. |
 | `archive_entries`   | Contenu des archives zip distantes : place de chaque élément dans l'archive.     |
+| `site_streams`      | Flux des sites de streaming (lien, Referer, format, titre cherché) : /@site/….   |
 | `kv_cache`          | Cache des réponses TMDB (saisons…) et des liens de chaque extension Stremio.     |
 | `schema_migrations` | Migrations appliquées.                                                           |
 
@@ -239,6 +284,7 @@ fois le lien 1fichier obtenu.
 | GET       | `/api/titles/:id`                                | Fiche complète (copies sur le disque, saisons, épisodes).             |
 | GET       | `/api/titles/:id/versions`                       | Versions d'un film (demandées aux extensions Stremio).                |
 | GET       | `/api/titles/:id/episodes/:saison/:épisode`      | Versions d'un épisode (demandées aux extensions Stremio).             |
+| GET       | `/api/titles/:id/sites/:site?season&episode`     | Flux d'un film ou d'un épisode sur un site de streaming.              |
 | GET       | `/api/titles/:id/artwork/:type`                  | Affiche/fond (recherche TMDB à la demande).                           |
 | GET       | `/api/images/:taille/:fichier`                   | Image TMDB mise en cache.                                             |
 | POST      | `/api/catalog/refresh`                           | Réimporter les listes de TMDB.                                        |
@@ -253,9 +299,11 @@ fois le lien 1fichier obtenu.
 | GET/PATCH | `/api/settings`                                  | Paramètres.                                                           |
 | POST      | `/api/settings/test-addon`                       | Test d'une adresse d'extension Stremio (manifeste).                   |
 | POST      | `/api/settings/test-onefichier`                  | Test de la clé 1fichier (compte premium).                             |
+| POST      | `/api/settings/test-streaming-site`              | Essai d'un site de streaming sur le titre le plus populaire.          |
 | GET       | `/api/events`                                    | Flux temps réel (Server-Sent Events).                                 |
 | GET       | `/api/system`, `/api/health`                     | État du système.                                                      |
 | GET       | `/api/internal/source?path&token`                | Relais des fichiers distants réservé à ffmpeg/ffprobe (jeton requis). |
+| GET       | `/api/internal/hls/:token/:id.:ext`              | Relais HLS des flux de sites (playlists réécrites), pour ffmpeg.      |
 
 ## Interface (`apps/web/src`)
 

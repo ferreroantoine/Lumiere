@@ -48,6 +48,7 @@ import type { MetadataService } from '../metadata/metadata.service';
 import type { SettingsService } from '../settings/settings.service';
 import { normalizeRemotePath, remoteBaseName, remoteParent } from '../source/remote-path';
 import type { SourceClient } from '../source/source-client';
+import { isHlsSitePath, parseSitePath } from '../source/sites/site-path';
 import type { SourceRelay } from '../source/source-relay';
 import { parseVirtualPath } from '../source/stremio/virtual-path';
 import type {
@@ -354,9 +355,13 @@ export class PlaybackService {
     const local = this.library.findByRemotePath(remotePath);
     if (local && fs.existsSync(local.file_path)) return this.fromLibraryRow(local);
 
-    const titleRow = this.titles.findContaining(remotePath) ?? null;
+    const site = parseSitePath(remotePath);
+    const titleRow =
+      this.titles.findContaining(remotePath) ??
+      (site ? this.titles.findByTmdbId(site.kind, site.tmdbId) : undefined) ??
+      null;
     const fileName = remoteBaseName(remotePath);
-    const virtual = parseVirtualPath(remotePath);
+    const virtual = parseVirtualPath(remotePath) ?? site;
     let ref2 =
       titleRow?.kind === 'series'
         ? parseEpisode(fileName, parseSeasonFolder(remoteBaseName(remoteParent(remotePath) ?? '')))
@@ -990,7 +995,8 @@ export class PlaybackService {
         }
       };
     }
-    if (!session.remotePath) return null;
+    // Flux HLS : pas de lecture par plages d'octets (ni d'empreinte du fichier).
+    if (!session.remotePath || isHlsSitePath(session.remotePath)) return null;
     const remotePath = session.remotePath;
     return async (start, length) => {
       const size = Math.min(length, MAX_RANGE_BYTES);

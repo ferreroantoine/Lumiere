@@ -39,6 +39,9 @@ createDemoServer({
   console.log(
     `Source personnalisée de démonstration (Paramètres → Sources → Sites) : http://127.0.0.1:${port}/site-demo/?q={titre}`,
   );
+  console.log(
+    `Site de streaming de démonstration (Paramètres → Sources → Sites de streaming) : films http://127.0.0.1:${port}/streaming-demo/film/{tmdb}, séries http://127.0.0.1:${port}/streaming-demo/serie/{tmdb}/{saison}/{episode}`,
+  );
   const server = spawn(
     process.execPath,
     ['--import', 'tsx', path.join(repoRoot, 'apps/server/src/main.ts')],
@@ -64,6 +67,9 @@ createDemoServer({
         // Faux 1fichier (compte premium, clé « demo ») pour les sources personnalisées.
         ONEFICHIER_API_KEY: process.env.ONEFICHIER_API_KEY ?? 'demo',
         ONEFICHIER_API_URL: `http://127.0.0.1:${port}/1fichier/api/v1`,
+        // Vidéos d'exemple courtes et légères : aucun flux de site ignoré.
+        SITE_MIN_DURATION_SECONDS: '0',
+        SITE_MIN_FILE_MB: '0',
       },
     },
   );

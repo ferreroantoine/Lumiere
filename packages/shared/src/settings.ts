@@ -18,6 +18,22 @@ export interface CustomSource {
   searchUrl: string;
   host: CustomSourceHost;
 }
+
+/**
+ * Site de streaming : Lumière ouvre lui-même la page d'un film ou d'un épisode, y repère les
+ * lecteurs vidéo (iframes, scripts) et en extrait les flux (MP4, HLS), à regarder ou à
+ * télécharger. Repères des adresses : {titre}, {titre_original}, {slug}, {slug_original},
+ * {annee}, {tmdb}, {imdb}, {type}, {type_en}, {saison}, {episode}, {saison2}, {episode2}.
+ */
+export interface StreamingSite {
+  id: string;
+  name: string;
+  /** Page d'un film (ou recherche) ; vide : le site ne propose pas de films. */
+  movieUrl: string;
+  /** Page d'un épisode, d'une série ou recherche ; vide : le site ne propose pas de séries. */
+  seriesUrl: string;
+}
+
 export type TranscodePreset = 'quality' | 'balanced' | 'fast';
 
 export interface AppSettings {
@@ -46,6 +62,8 @@ export interface AppSettings {
   openSubtitlesUsername: string;
   /** Sites consultés soi-même, proposés sur la fiche des titres (« Voir sur … »). */
   customSources: CustomSource[];
+  /** Sites de streaming dont Lumière extrait lui-même les flux (« Télécharger » d'une fiche). */
+  streamingSites: StreamingSite[];
   catalogRefreshHours: number;
   /**
    * Titres visés par section (films, séries) : les listes TMDB, complétées par « Découvrir »
@@ -88,4 +106,12 @@ export interface ApiKeyTestResult {
 /** Test des services de sous-titres en ligne (paramètres). */
 export interface SubtitleProvidersTestResult {
   providers: Array<{ name: string; ok: boolean; message: string }>;
+}
+
+/** Essai d'un site de streaming sur un titre du catalogue (paramètres). */
+export interface StreamingSiteTestResult {
+  ok: boolean;
+  message: string;
+  /** Page ouverte pour l'essai (adresse du titre essayé). */
+  pageUrl: string | null;
 }

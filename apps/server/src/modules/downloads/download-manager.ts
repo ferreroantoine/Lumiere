@@ -36,6 +36,7 @@ import type { MetadataService } from '../metadata/metadata.service';
 import type { SettingsService } from '../settings/settings.service';
 import { normalizeRemotePath, remoteBaseName, remoteParent } from '../source/remote-path';
 import type { SourceClient } from '../source/source-client';
+import { parseSitePath } from '../source/sites/site-path';
 import { parseVirtualPath, safeFileName } from '../source/stremio/virtual-path';
 import type { DownloadRow, DownloadsRepository, NewDownload } from './downloads.repository';
 import {
@@ -44,6 +45,7 @@ import {
   type EpisodeOutcome,
   type EpisodeTarget,
 } from './episode-queue';
+import type { HlsDownloader } from './hls-download';
 import { DownloadError, SegmentedTransfer, progressFile } from './segmented-transfer';
 import { buildTargetPath } from './target-path';
 
@@ -100,6 +102,8 @@ export class DownloadManager {
     private readonly settings: SettingsService,
     private readonly events: EventBus,
     private readonly logger: Logger,
+    /** Flux HLS des sites de streaming (recopiés par ffmpeg). */
+    private readonly hls: HlsDownloader | null = null,
   ) {
     this.episodes = new EpisodeQueue(
       (titleId, target) => this.addAddonEpisode(titleId, target),
@@ -234,9 +238,11 @@ export class DownloadManager {
           skipped.push({ path: file.path, reason: 'Déjà présent dans la bibliothèque.' });
           continue;
         }
+        const site = parseSitePath(remotePath);
         const title = file.titleId
           ? this.titles.findById(file.titleId)
-          : this.titles.findContaining(remotePath);
+          : (this.titles.findContaining(remotePath) ??
+            (site ? this.titles.findByTmdbId(site.kind, site.tmdbId) : undefined));
         created.push(
           this.repository.insert(
             this.describe(remotePath, file.size ?? null, title, file.season ?? null),
@@ -404,9 +410,9 @@ export class DownloadManager {
     const parentFolder = remoteBaseName(remoteParent(remotePath) ?? '');
     let ref = parseEpisode(fileName, parseSeasonFolder(parentFolder) ?? seasonHint);
     if (ref.season === null && seasonHint !== null) ref = { ...ref, season: seasonHint };
-    const virtual = parseVirtualPath(remotePath);
+    const virtual = parseVirtualPath(remotePath) ?? parseSitePath(remotePath);
     if (virtual?.season != null && virtual.episode != null) {
-      // Fichier d'extension : l'épisode demandé fait foi (le nom du fichier peut être muet).
+      // Fichier d'extension ou flux de site : l'épisode demandé fait foi (nom parfois muet).
       const sameEpisode = ref.season === virtual.season && ref.episode === virtual.episode;
       ref = {
         season: virtual.season,
@@ -674,6 +680,10 @@ export class DownloadManager {
     if (!row) throw new DownloadError('Téléchargement supprimé.', false);
     const partPath = `${row.target_path}.part`;
     await ensureDir(path.dirname(partPath));
+    if (this.hls?.handles(row.remote_path)) {
+      await this.transferHls(state, row.remote_path, partPath);
+      return;
+    }
 
     const transfer = new SegmentedTransfer({
       partPath,
@@ -718,6 +728,31 @@ export class DownloadManager {
       const result = await transfer.run();
       state.downloaded = result.downloaded;
       state.total = result.total ?? result.downloaded;
+    } finally {
+      this.repository.saveProgress(state.id, state.downloaded, state.total);
+    }
+  }
+
+  /** Flux HLS : recopié par ffmpeg, depuis le début (taille estimée d'après la durée). */
+  private async transferHls(state: ActiveDownload, remotePath: string, partPath: string) {
+    const hls = this.hls as HlsDownloader;
+    state.downloaded = 0;
+    state.total = null;
+    this.repository.update(state.id, { downloaded_bytes: 0, total_bytes: null });
+    try {
+      const size = await hls.download(
+        remotePath,
+        partPath,
+        state.controller.signal,
+        (bytes, estimate) => {
+          state.downloaded = bytes;
+          state.total = estimate;
+          state.lastDataAt = Date.now();
+          this.onProgress(state);
+        },
+      );
+      state.downloaded = size;
+      state.total = size;
     } finally {
       this.repository.saveProgress(state.id, state.downloaded, state.total);
     }
